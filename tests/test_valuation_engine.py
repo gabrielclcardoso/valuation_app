@@ -1040,12 +1040,28 @@ class TestValuationEngine(unittest.TestCase):
             rab_indenizavel_mi=1000.0,
         )
         fator_esperado = 1.0 - ((1.035 / 1.115) ** 15)
-        vp_rab_esperado = 1000.0 / (1.115 ** 15)
+        vp_rab_esperado = (1000.0 * (1.035 ** 20)) / (1.115 ** 15)
         self.assertAlmostEqual(res_finita["detalhes"]["fator_anuidade_finita"], fator_esperado, places=6)
         self.assertAlmostEqual(res_finita["detalhes"]["vp_rab_indenizavel_em_t_mi"], round(vp_rab_esperado, 2), places=2)
         vt_esperado = res_perp["detalhes"]["valor_terminal_bruto"] * fator_esperado + vp_rab_esperado
         self.assertAlmostEqual(res_finita["detalhes"]["valor_terminal_bruto"], round(vt_esperado, 2), places=1)
         self.assertLess(res_finita["precoJusto"], res_perp["precoJusto"])
+
+        # Verifica escudo fiscal de 34% sobre passivo regulatório positivo (ex: Agepar)
+        res_reg = calculate_dcf(
+            ticker="SAPR4",
+            fclf_inicial=1000.0,
+            taxas_crescimento=[4.0, 4.0, 4.0],
+            wacc=11.5,
+            cresc_perp=3.5,
+            divida_liquida=2000.0,
+            passivos_regulatorios=1000.0,
+            num_acoes=1000.0,
+            ntnb=6.0,
+        )
+        self.assertEqual(res_reg["detalhes"]["passivos_regulatorios"], 660.0)
+        self.assertEqual(res_reg["detalhes"]["beneficio_fiscal_quase_divida_mi"], 340.0)
+        self.assertEqual(res_reg["dividaLiquida"], 2660.0)
 
     # 7. Suporte a Curva "J" via fluxos_explicitos
     def test_dcf_j_curve_explicit_cash_flows(self):

@@ -52,22 +52,34 @@ flowchart TD
 > * **NUNCA chumbe anos passados nas buscas iniciais** (ex: NUNCA pesquise termos fixos como `"DFP 2024"` ou `"4T24"` antes de saber o ano corrente).
 > * **Acesse primeiro a Central de Resultados oficial:**
 >   Faça buscas como `site:ri.<empresa>.com.br "Central de Resultados"` ou `site:cvm.gov.br "<empresa>" "DFP"`.
-> * **Posição Patrimonial Recente:** Para Caixa e Dívida, utilize o último balanço trimestral (ITR) disponível.
-> * **Prioridade da pasta `reports/`:** Se o usuário colocar um relatório na pasta `reports/`, utilize esse documento como fonte primária da verdade.
-> * **[OBRIGATÓRIO] PRE-FLIGHT CHECKLIST DE EVIDÊNCIA:** Antes de executar qualquer script Python da CLI, você DEVE imprimir no chat um bloco chamado "Evidência de Recência", listando: a URL ou o número do protocolo da CVM consultado, o Ano Base do FCFF, e o Trimestre do ITR utilizado. O script exigirá esses dados via `--ano-base` e `--trimestre-itr`.
+> * **Protocolo Inteligente de Coleta Documental (`reports/` + RI/CVM sem Travamento Rígido):**
+>   Se houver arquivos na pasta `reports/`, utilize-os imediatamente como fonte primária da verdade. Combine de forma complementar as informações gerenciais e contábeis disponíveis (sejam elas fornecidas via **Releases de Resultados** ou via **DFP Anual com Relatório da Administração + ITR Recente**):
+>   1. **Fechamento Anual (`Release 4T` e/ou `DFP do Ano Anterior`):**
+>      * Use o **Release 4T** ou o **Relatório da Administração da DFP** para obter as métricas anuais gerenciais conciliadas (`EBITDA-AL`, `FCOL pós-leasing`, `RAB Líquida Total`, `ROE Recorrente`, `DPA anual`).
+>      * Use a **DFC da DFP Anual** (ou tabelas históricas do Release) para extrair as rubricas contábeis exatas exigidas pela CLI (`--fco`, `--juros-pagos`, `--capex-projetado`) e a série histórica de 3 anos (`--historico-fcf`). *(Atenção: Releases de 4T costumam trazer apenas $T$ e $T-1$; caso o ano $T-2$ não conste no Release ou na DFP local, busque-o no DFP/Release anterior no RI/CVM sem acionar Hard Stop desnecessário se o ano-base e o ITR atual já estiverem presentes).*
+>   2. **Tendência Operacional Recente (`Release do Trimestre Mais Recente` ou `Comentários de Desempenho do ITR`):**
+>      * Extraia a dinâmica do exercício corrente: `ROE recorrente recente`, `Cobertura de PDD (NPL 90+)`, `Sinistralidade (MLR)`, `RAB atualizada` e guidance.
+>   3. **Posição Patrimonial em $t=0$ e Notas Explicativas (`ITR do Trimestre Mais Recente` + `DFP` quando aplicável):**
+>      * Extraia do **ITR mais recente** o Balanço Patrimonial ($t=0$: `Dívida Bruta`, `Caixa e Aplicações`, `VPA`, `Ações ex-Tesouraria`) e audite obrigatoriamente as **Notas Explicativas de Provisões e Contingências (CPC 25)**, **Passivo Atuarial** e **Passivos Regulatórios**. *(Nota CPC 21: Caso alguma nota do ITR seja condensada e remeta à DFP de 31/12 — comum em passivos atuariais de fundos de pensão ou detalhes de concessão —, consulte a nota correspondente na DFP anual).*
+>   * **Regra Anti-Falso Hard Stop:** NUNCA interrompa o valuation exigindo um "Release" se o usuário já forneceu a `DFP + ITR` na pasta `reports/` (ou vice-versa, se os Releases + ITR já contiverem todos os inputs necessários).
+> * **[OBRIGATÓRIO] PRE-FLIGHT CHECKLIST DE EVIDÊNCIA:** Antes de executar qualquer script Python da CLI, você DEVE imprimir no chat um bloco chamado "Evidência de Recência", listando: a URL/protocolo da CVM ou os arquivos exatos lidos em `reports/`, o Ano Base do FCFF, e o Trimestre do ITR utilizado. O script exigirá esses dados via `--ano-base` e `--trimestre-itr`.
 
 > [!CAUTION]
-> **[HARD STOP] PROTOCOLO DE FALLBACK (ANTI-ALUCINAÇÃO EXTREMA):** Se após a busca inicial (CVM e site de RI) você NÃO conseguir baixar ou acessar os PDFs originais do DFP/ITR mais recentes da empresa:
+> **[HARD STOP] PROTOCOLO DE FALLBACK (ANTI-ALUCINAÇÃO EXTREMA):** Se após verificar a pasta `reports/` e realizar a busca inicial (CVM e site de RI) você NÃO conseguir acessar os documentos primários do último ano fechado (DFP ou Release 4T) e do trimestre mais recente (ITR) da empresa:
 > 1. **PARE IMEDIATAMENTE.**
 > 2. NÃO adivinhe números, NÃO interpole, e NÃO use dados de portais secundários ou agregadores (ex: StatusInvest, Fundamentus, Yahoo Finance).
-> 3. Avise o usuário **ESPECIFICANDO EXATAMENTE** qual período ele deve baixar (ex: ITR 2T26 ou DFP 2025): *"Não consegui acessar os documentos primários necessários. Por favor, baixe os PDFs do [ESPECIFIQUE O DOCUMENTO E PERÍODO, ex: ITR 2T26], coloque-os na pasta `reports/` e me avise quando estiverem prontos."*
+> 3. Avise o usuário **ESPECIFICANDO EXATAMENTE** qual período ele deve baixar (ex: DFP/Release 2025 e ITR/Release 2T26): *"Não consegui acessar os documentos primários necessários. Por favor, baixe os PDFs do [ESPECIFIQUE O DOCUMENTO E PERÍODO], coloque-os na pasta `reports/` e me avise quando estiverem prontos."*
 > 4. Aguarde a confirmação explícita do usuário antes de retomar a coleta ou passar para a Fase 2.
 
 #### 1.1 Levantamento Histórico Obrigatório (3 a 5 Anos - Anti-Distorção de Base):
 * Colete a série histórica de **Receita Líquida, EBITDA e Fluxo de Caixa Livre da Firma (FCFF)** dos últimos 3 exercícios fechados.
 * **[ATENÇÃO - REGRA DO FCFF]:** A fórmula matemática para calcular o FCFF requer somar o benefício fiscal da dívida de volta ao FCO antes de deduzir o CapEx. O Motor Python fará essa conta automaticamente para você de forma livre de erros: basta inserir o FCO bruto, as Despesas Financeiras Pagas (Juros) e o CapEx nos parâmetros da CLI (`--fco`, `--juros-pagos` e `--capex-projetado`). NUNCA calcule o FCFF mentalmente usando apenas "FCO - CapEx" ou correremos o risco de dupla penalização da dívida. *(Ressalva CPC 03 / IAS 7: Caso as demonstrações contábeis da empresa classifiquem os Juros Pagos no Fluxo de Financiamento em vez do Fluxo Operacional, o FCO já se encontra antes dos juros; nesse caso, utilize `--sem-juros-no-fco` na CLI para evitar dupla contagem).*
+* **[TRAVA ANTI-ALMOÇO GRÁTIS DO IFRS 16 (`--ifrs16-expurgado`)]:** Em empresas de Telecomunicações (`TIMS3`, `VIVT3`), Varejo ou Logística onde o passivo de arrendamento (IFRS 16) é expurgado da Dívida Líquida via `--ifrs16-expurgado`:
+  1. Você é **OBRIGADO a deduzir do FCO todos os pagamentos anuais de principal e de juros dos arrendamentos (leases)** (que na DFC contábil ficam alocados nas *Atividades de Financiamento*), utilizando o **FCO Após Arrendamentos (FCO-AL)** em `--fco`. Se o passivo de leasing sai da dívida mas o aluguel das torres não sai do FCO, a infraestrutura fica "de graça" e infla o Valuation.
+  2. **NUNCA** inclua os juros pagos sobre passivos de arrendamento em `--juros-pagos` (informe estritamente os juros de dívida financeira bancária/debêntures).
+  3. Concilie o $FCFF_0$ resultante ($\text{FCO-AL} - \text{CapEx}$) com o **Fluxo de Caixa Operacional Livre (FCOL) gerencial** reportado no Release de Resultados, normalizando eventuais alíquotas de IR/CSLL caixa atipicamente baixas por benefícios não recorrentes.
 * Calcule a média histórica do FCFF e o CAGR histórico de 3 anos.
-* Identifique distorções não recorrentes: créditos tributários extraordinários, descompassos temporários de capital de giro (NCG) ou M&A inorgânico (ex: compra da Oi Móvel).
+* Identifique distorções não recorrentes: créditos tributários extraordinários, precatórios recebidos, descompassos temporários de capital de giro (NCG/CVA) ou M&A inorgânico (ex: compra da Oi Móvel).
 
 #### 1.2 Diagnóstico da Dinâmica Concorrencial & Market Share:
 Antes de arbitrar o crescimento, classifique a empresa em um dos 3 regimes de mercado:
@@ -81,8 +93,8 @@ Antes de arbitrar o crescimento, classifique a empresa em um dos 3 regimes de me
    * Empresas com fortes vantagens competitivas (*moats*) podem sustentar taxas acima do PIB através de ganho contínuo de market share doméstico e internacional.
 
 #### 1.3 Levantamento Patrimonial e Quase-Dívidas Obrigatório:
-* **Dívida Financeira e Caixa:** Colete a dívida bancária bruta e disponibilidades no último balanço. Em empresas de telecom e logística, isole a dívida estritamente financeira dos arrendamentos IFRS 16 (que já reduzem o EBITDA-AL).
-* **Varredura de Contingências (CPC 25 / IAS 37):** Acesse a nota explicativa de Provisões. Identifique o saldo total de contingências com probabilidade de perda provável (cíveis, fiscais, trabalhistas e regulatórias) para alimentar obrigatoriamente `--passivos-contingentes`.
+* **Dívida Financeira e Caixa:** Colete a dívida bancária bruta e disponibilidades no último balanço. Em empresas de telecom e logística, isole a dívida estritamente financeira dos arrendamentos IFRS 16 (que já reduzem o EBITDA-AL e o FCO-AL).
+* **Varredura de Contingências (CPC 25 / IAS 37):** Acesse a nota explicativa de Provisões. Identifique o saldo total de contingências com probabilidade de perda provável (cíveis, fiscais, trabalhistas e ambientais) e déficits atuariais de aposentadoria/saúde para alimentar obrigatoriamente `--passivos-contingentes`.
 
 ---
 
@@ -92,15 +104,16 @@ Antes de arbitrar o crescimento, classifique a empresa em um dos 3 regimes de me
 > **REGRA DE ANUALIZAÇÃO OBRIGATÓRIA (ANTI-ESMAGAMENTO):** Todos os inputs financeiros (FCFF, Lucro) e taxas de rentabilidade (ROE, ROIC) fornecidos à CLI **DEVEM estar em base ANUAL (12 meses / TTM)**. Se você extrair o lucro ou fluxo de caixa de apenas um trimestre ou semestre (ex: 1S26), você é OBRIGADO a anualizá-lo antes de rodar os scripts. Inserir um ROE trimestral (ex: 5%) contra um Custo de Capital anual (ex: 15%) vai esmagar o Preço Justo e destruir a matemática do Valuation.
 
 #### Para Fluxo A (DCF Concessões e Indústria):
-1. **FCO Bruto e CapEx:** Segregar CapEx de Sustentação, Expansão Remunerada (RAB) e CapEx Não Oneroso (obrigações compulsórias sem remuneração tarifária).
-2. **Dívida Financeira Líquida:** Dívida Bruta menos Caixa e Aplicações do último ITR (isolando passivos de arrendamento operacional IFRS 16 quando o fluxo já é deduzido de leasing).
-3. **Quase-Dívidas / Passivos Contingentes (Checklist Mandatório):**
-   * É **OBRIGATÓRIO** pesquisar nas Notas Explicativas do DFP/ITR a linha de *Provisões para Processos Judiciais e Administrativos (Cíveis, Trabalhistas, Fiscais e Regulatórios)* com risco de perda provável.
+1. **FCO Bruto e CapEx:** Segregar CapEx de Sustentação, Expansão Remunerada (RAB) e CapEx Não Oneroso (obrigações compulsórias sem remuneração tarifária). Se o CapEx de Expansão estiver em pico cíclico e você projetar crescimento real próximo de zero na anuidade/perpetuidade, normalize o CapEx ou reflita o ganho tarifário correspondente da expansão da RAB nas taxas $g_1 \dots g_5$.
+2. **Dívida Financeira Líquida:** Dívida Bruta menos Caixa e Aplicações do último ITR (isolando passivos de arrendamento operacional IFRS 16 quando o fluxo já é deduzido de leasing via FCO-AL).
+3. **Quase-Dívidas, Passivos Contingentes e Passivos Regulatórios (Checklist Mandatório):**
+   * É **OBRIGATÓRIO** pesquisar nas Notas Explicativas do DFP/ITR a linha de *Provisões para Processos Judiciais e Administrativos (Cíveis, Trabalhistas, Fiscais e Ambientais)* com risco de perda provável e *Passivos Atuariais*.
    * O parâmetro `--passivos-contingentes` NUNCA deve ser deixado em zero sem que o agente declare explicitamente na justificativa que consultou as demonstrações e a empresa não possui processos judiciais provisionados relevantes.
-   * O motor Python aplica automaticamente o benefício fiscal de dedutibilidade de 34% (IRPJ/CSLL) sobre essas contingências, garantindo que o **Cenário Ajustado por Quase-Dívidas** reflita o passivo líquido real que o acionista terá que honrar.
+   * **Passivos Regulatórios (`--passivos-regulatorios`):** O motor Python aplica automaticamente o benefício fiscal de dedutibilidade de 34% (IRPJ/CSLL) tanto sobre `--passivos-contingentes` quanto sobre `--passivos-regulatorios` positivos (ex: devoluções tarifárias ou CapEx não oneroso determinados por agências reguladoras como Agepar/ANEEL). Nunca pré-abata manualmente os 34% para não duplicar o escudo fiscal, mas desconte a Valor Presente caso a obrigação regulatória seja desembolsada ao longo de vários anos sem correção pela Selic/CDI.
 4. **Base Acionária:** Total de ações emitidas líquidas de tesouraria (Milhões).
 5. **DPA Projetado:** Dividendo por ação esperado e percentual em JCP para métricas de Décio Bazin (6% e 8%).
-6. **Parâmetros de Concessão e Estrutura de Capital:** Para concessões com prazo finito (rodovias, distribuição, saneamento contratual), colete o prazo contratual remanescente (em anos a partir do ano-base, `--prazo-concessao-anos`) e o saldo da Base de Ativos Regulatórios (RAB) indenizável ao final do contrato (`--rab-indenizavel-mi`), além da alavancagem ótima setorial (`--alavancagem-otima-pct`, `Dívida / (Dívida + Equity)`).
+6. **Parâmetros de Concessão e RAB em Moeda Base ($t=0$):** Para concessões com prazo finito (rodovias, distribuição, saneamento contratual), colete o prazo contratual remanescente (`--prazo-concessao-anos`) e o saldo da Base de Ativos Regulatórios (RAB Líquida Total) indenizável ao final do contrato (`--rab-indenizavel-mi`), além da alavancagem ótima setorial (`--alavancagem-otima-pct`, `Dívida / (Dívida + Equity)`).
+   * **[ATENÇÃO - NÃO INFLACIONE A RAB MANUALMENTE]:** Informe `--rab-indenizavel-mi` estritamente em **moeda da data-base ($t=0$)**. O próprio motor [`dcf.py`](file:///home/gcorreia/Work/personal/valuation_app/valuation_engine/dcf.py) já capitaliza a RAB pela inflação ($\text{IPCA}$) ao longo de todo o prazo da concessão antes de descontá-la pelo WACC nominal. Além disso, certifique-se de capturar a **RAB Líquida Regulatória Total** indenizável no encerramento (e não apenas a fração já bifurcada no Ativo Financeiro IFRS se houver relevante conversão de CapEx/Intangível em curso).
 
 #### 🧭 Subfase 2.1: Triângulo de Validação do Crescimento ($g$) e Base ($FCFF_0$)
 Para evitar arbitrariedade nas taxas projetadas ($g_1 \dots g_5$), aplique o triângulo fundamentalista:
@@ -116,13 +129,14 @@ Para evitar arbitrariedade nas taxas projetadas ($g_1 \dots g_5$), aplique o tri
   As taxas explícitas ($g_1, g_2, \dots, g_5$) devem decair de forma suave e contínua, convergindo para a taxa de crescimento perpétuo ($g_{\text{perp}}$).
 
 #### Para Fluxo B (Bancos e Seguradoras):
-1. **VPA (Valor Patrimonial por Ação):** Do último balanço trimestral publicado.
-2. **ROE Sustentável (%):** Média histórica normalizada ou projeção de ciclo de crédito.
+1. **VPA (Valor Patrimonial por Ação):** Do último balanço trimestral publicado (dividindo o Patrimônio Líquido atribuído aos controladores pelo número exato de ações ex-tesouraria).
+2. **ROE Sustentável (%):** Rentabilidade recorrente gerencial normalizada pelo ciclo de crédito. Evite submeter incumbentes privados com ganho estrutural de eficiência digital (`ITUB4`) a cortes cegos de médias de 10 anos que incluam recessões severas sem ponderar o patamar recorrente atual.
 3. **Custo de Capital Próprio ($K_e$):** Calculado via CAPM nominal BRL ($R_f + \beta \times ERP$).
-4. **Payout Sustentável (%):** Compatível com a folga do Índice de Basileia / capital mínimo regulatório.
+4. **Payout Sustentável (%):** Compatível com a folga do Índice de Basileia (CET1) / capital mínimo regulatório.
 5. **DPA Base:** $VPA \times ROE \times \text{Payout}$.
-* **Âncora 1: Coerência de Retenção Contábil vs. Crescimento ($g_{\text{org}} = ROE \times (1 - \text{Payout})$):**
-  Verifique se o crescimento perpétuo é suportado pela retenção de lucros. Em seguradoras com payout de ~90% e ROE de ~33%, a retenção de 10% sustenta um crescimento patrimonial orgânico de ~3,3% a.a. Crescimentos de curto prazo acima disso exigem modelagem da rampa de 5 anos via DDM multiestágio (`--taxas`).
+* **Âncora 1: Coerência Obrigatória entre Retenção Contábil e Rampa de Crescimento ($g_{\text{org}} = ROE \times (1 - \text{Payout})$):**
+  * **TRAVA OBRIGATÓRIA DE `--taxas` EM BANCOS E SEGURADORAS:** Sempre que o crescimento sustentável orgânico implícito na retenção de lucros ($g_{\text{org}} = \text{ROE} \times (1 - \text{Payout})$) superar $g_{\text{perp}} + 2,0\text{ p.p.}$ (por exemplo, um banco com $\text{ROE} = 20,5\%$ e $\text{Payout} = 55\%$ retém $45\%$ do lucro e cresce o patrimônio a $g_{\text{org}} = 9,22\%\text{ a.a.}$), **É ESTRITAMENTE PROIBIDO omitir o parâmetro `--taxas <G1> <G2> <G3> <G4> <G5>` na CLI**. Rodar um banco de alta retenção sem `--taxas` assume crescimento real zero ($g = 3,5\%$) desde o Ano 1 e confisca os lucros retidos nos primeiros 5 anos.
+  * Em seguradoras com payout de ~90% e ROE de ~33%, a retenção de 10% sustenta um crescimento patrimonial orgânico de ~3,3% a.a. Crescimentos de curto prazo acima disso exigem modelagem da rampa de 5 anos via DDM multiestágio (`--taxas`).
 * **Âncora 2: Distinção de Estrutura Societária (Asset-Light vs. Capitalizada):**
   Não confunda a rentabilidade de holdings *asset-light* puras (ex: BBSE3, VPA baixo, ROE de 80%+ por baixo capital imobilizado) com holdings de seguros com patrimônio líquido retido e ágio de parcerias societárias (ex: CXSE3, VPA de ~R$ 4,60, ROE de 30%-35%). Ambas são excelentes, mas empresas com maior base patrimonial são severamente distorcidas se submetidas a taxas de desconto com picos de estresse.
 
@@ -157,8 +171,9 @@ Onde $R_{f,\text{nominal}} = (1 + R_{f,\text{real}}) \times (1 + \text{Inflaçã
 | :--- | :---: | :---: | :--- |
 | **Seguradoras & Bancassurance Privadas** | 0,40 | 0,00% | PORTO3 |
 | **Seguradoras & Bancassurance Estatais** | 0,40 | +1,00% | **BBSE3, CXSE3** |
-| **Concessões de Energia e Saneamento Privadas** | 0,50 | 0,00% | ALUP11, CPFE3, EGIE3 |
-| **Concessões de Saneamento e Energia Estatais** | 0,50 | +1,00% | SAPR4, COPASA |
+| **Concessões de Energia e Saneamento Privadas** | 0,50 | 0,00% | ALUP11, CPFE3, EGIE3, TAEE11 |
+| **Concessões de Saneamento e Energia Estatais** | 0,50 | +1,00% | SAPR4, CSMG3, CMIG4 |
+| **Telecomunicações Privadas (Oligopólio Maduro)** | 0,65 | 0,00% | **TIMS3, VIVT3** |
 | **Bancos Comerciais Privados** | 0,75 | 0,00% | ITUB4, BBDC4, SANB11 |
 | **Bancos Comerciais Estatais** | 0,75 | +1,00% | **BBAS3** |
 | **Indústria de Bens de Capital e Varejo** | 1,00 | 0,00% | WEGE3, TUPY3 |
@@ -215,7 +230,7 @@ python valuation_cli.py \
   --empresa "<NOME>" \
   --setor "<SETOR>"
 ```
-*(Notas adicionais para Concessões e Telecom: Para empresas de Telecomunicações, adicione obrigatoriamente `--ifrs16-expurgado` e `--capex-minimo-historico <CAPEX_MIN_MI>`. Para concessões de prazo contratual finito, adicione `--prazo-concessao-anos <ANOS_REMANESCENTES>` e `--rab-indenizavel-mi <RAB_MI>`. Para projetos em Curva "J" com fluxos iniciais negativos, substitua `--fco`/`--taxas` por `--fluxos-explicitos <FCF1> <FCF2> <FCF3> <FCF4> <FCF5>`).*
+*(Notas adicionais para Concessões e Telecom: Para empresas de Telecomunicações, adicione obrigatoriamente `--ifrs16-expurgado` e `--capex-minimo-historico <CAPEX_MIN_MI>`, garantindo que `--fco` já esteja deduzido de principal e juros de lease. Para concessões de prazo contratual finito, adicione `--prazo-concessao-anos <ANOS_REMANESCENTES>` e `--rab-indenizavel-mi <RAB_MOEDA_T0_MI>`. Para projetos em Curva "J" com fluxos iniciais negativos, substitua `--fco`/`--taxas` por `--fluxos-explicitos <FCF1> <FCF2> <FCF3> <FCF4> <FCF5>`).*
 
 **2. Para Bancos e Seguradoras (Gordon & DDM):**
 *Para Bancos:*
@@ -230,6 +245,7 @@ python valuation_cli.py \
   --roe <ROE_PCT> \
   --ke <KE_PCT> \
   --cresc-perp <G_PERP_PCT> \
+  --taxas <G1> <G2> <G3> <G4> <G5> \
   --payout <PAYOUT_PCT> \
   --pct-jcp <PCT_JCP> \
   --num-acoes <ACOES_MI> \
@@ -267,7 +283,7 @@ python valuation_cli.py \
   --sinistralidade-media-5a <SINISTRALIDADE_MEDIA_5A_PCT> \
   --prazo-acordo-anos <PRAZO_ACORDO_ANOS>
 ```
-*(Nota: O parâmetro `--taxas` ativa o DDM Multiestágio com alinhamento temporal $t=1\dots 5$ e contabilidade Clean Surplus; omita-o apenas se a instituição estiver madura em crescimento puramente inflacionário).*
+*(Nota: O parâmetro `--taxas` ativa o DDM Multiestágio com contabilidade Clean Surplus e remuneração do VPA retido no Valor Terminal; ele é OBRIGATÓRIO sempre que $g_{\text{org}} = \text{ROE} \times (1 - \text{Payout}) > g_{\text{perp}} + 2,0\text{ p.p.}$. Omita-o apenas se a instituição estiver em crescimento puramente inflacionário ou com ROE deprimido abaixo do $K_e$).*
 
 **3. Para Holdings (SOTP Intrínseco & Mercado com Preservação do Modo Cego):**
 ```bash

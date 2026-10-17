@@ -529,7 +529,9 @@ document.addEventListener("alpine:init", () => {
         const fatorAnuidade = anosRem > 0 ? (1 - Math.pow((1 + gPerp) / (1 + r), anosRem)) : 0;
         const vtAnuidade = anosRem > 0 ? (fcfAnoSeguinte / (r - gPerp)) * fatorAnuidade : 0;
         const rabMi = parseNum(this.detalhesValuation?.metadata?.rab_indenizavel_mi, 0);
-        const vpRabEmT = rabMi > 0 ? rabMi / Math.pow(1 + r, anosRem) : 0;
+        const ipcaDecomp = parseNum(this.detalhesValuation?.validacao_crescimento?.decomposicao_g1?.ipca, 3.5) / 100;
+        const rabNominalFinal = rabMi * Math.pow(1 + ipcaDecomp, parseInt(prazoConcessao));
+        const vpRabEmT = rabMi > 0 ? rabNominalFinal / Math.pow(1 + r, anosRem) : 0;
         valorTerminal = vtAnuidade + vpRabEmT;
       } else {
         valorTerminal = r > gPerp ? fcfAnoSeguinte / (r - gPerp) : 0;
@@ -567,12 +569,14 @@ document.addEventListener("alpine:init", () => {
             const g1Dec = parseNum(this.taxasCrescimento[0], 0) / 100;
             let dpaAtual = (1 + g1Dec) > 0 ? (dpaReativo / (1 + g1Dec)) : dpaReativo;
             let lpaAtual = (1 + g1Dec) > 0 ? (lpaTeorico / (1 + g1Dec)) : lpaTeorico;
+            let vpaAtual = vpaVal;
             let somaPvDpa = 0;
             const projecoesDdm = [];
             for (let i = 1; i <= this.anosProjecao; i++) {
               const g = parseNum(this.taxasCrescimento[i - 1], 0) / 100;
               dpaAtual = dpaAtual * (1 + g);
               lpaAtual = lpaAtual * (1 + g);
+              vpaAtual = vpaAtual + lpaAtual - dpaAtual;
               const pv = dpaAtual / Math.pow(1 + r, i);
               somaPvDpa += pv;
               projecoesDdm.push({
@@ -582,7 +586,7 @@ document.addEventListener("alpine:init", () => {
                 vp: pv * nAcoes,
               });
             }
-            const lpaTerm = lpaAtual * (1 + gPerp);
+            const lpaTerm = Math.max(lpaAtual * (1 + gPerp), vpaAtual * roeVal);
             const dpaTerm = lpaTerm * payoutSust;
             const vtDpa = ( dpaTerm / (r - gPerp) ) / Math.pow(1 + r, this.anosProjecao);
             precoJusto = Math.max(0, somaPvDpa + vtDpa);

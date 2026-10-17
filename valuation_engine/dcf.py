@@ -354,7 +354,9 @@ def calculate_dcf(
         else:
             fator_anuidade = 0.0
             vt_anuidade = 0.0
-        vp_rab_em_t = float(rab_indenizavel_mi) / ((1.0 + wacc_dec) ** anos_remanescentes) if rab_indenizavel_mi > 0 else 0.0
+        # A RAB informada na moeda do ano-base (t=0) é corrigida contratualmente por IPCA até o termo da concessão
+        rab_nominal_final = float(rab_indenizavel_mi) * ((1.0 + ipca_ref) ** int(prazo_concessao_anos))
+        vp_rab_em_t = rab_nominal_final / ((1.0 + wacc_dec) ** anos_remanescentes) if rab_indenizavel_mi > 0 else 0.0
         valor_terminal = vt_anuidade + vp_rab_em_t
     else:
         valor_terminal = fcf_terminal / (wacc_dec - g_perp_dec)
@@ -373,8 +375,15 @@ def calculate_dcf(
     else:
         pct_ded_val = float(pct_contingencia_dedutivel)
 
-    # Passivos regulatórios: restituições tarifárias (não geram benefício fiscal direto de IR)
-    regulatorio = float(passivos_regulatorios) if passivos_regulatorios is not None else 0.0
+    # Passivos regulatórios positivos (restituições tarifárias / CapEx não oneroso provisionado)
+    # reduzem o lucro tributável e geram benefício fiscal diferido de IRPJ/CSLL (34%)
+    regulatorio_bruto = float(passivos_regulatorios) if passivos_regulatorios is not None else 0.0
+    if regulatorio_bruto > 0:
+        regulatorio = regulatorio_bruto * (1.0 - tax_rate)
+        beneficio_fiscal_regulatorio = regulatorio_bruto - regulatorio
+    else:
+        regulatorio = regulatorio_bruto
+        beneficio_fiscal_regulatorio = 0.0
 
     # Passivos contingentes e atuariais (previdência/processos cíveis/trabalhistas/tributários dedutíveis)
     if float(passivos_contingentes) > 0:
@@ -387,14 +396,16 @@ def calculate_dcf(
         contingentes_bruto = 0.0
         outros_nao_dedutiveis = float(outros_passivos)
 
-    # Benefício fiscal sobre contingências: incide apenas sobre a parcela dedutível
+    # Benefício fiscal sobre contingências e passivos regulatórios dedutíveis
     pct_dedutivel = pct_ded_val / 100.0
     contingentes_dedutiveis = contingentes_bruto * pct_dedutivel
     contingentes_nao_dedutiveis = contingentes_bruto - contingentes_dedutiveis
 
     contingentes_liquidos_dedutiveis = contingentes_dedutiveis * (1.0 - tax_rate)
     contingentes_liquidos = contingentes_liquidos_dedutiveis + contingentes_nao_dedutiveis
-    beneficio_fiscal_quase_divida = contingentes_dedutiveis - contingentes_liquidos_dedutiveis
+    beneficio_fiscal_quase_divida = (
+        contingentes_dedutiveis - contingentes_liquidos_dedutiveis
+    ) + beneficio_fiscal_regulatorio
 
     # Passivo regulatório negativo é tratado como ATIVO regulatório (adiciona ao valor ou reduz dívida)
     quase_dividas_total_liquidas = contingentes_liquidos + regulatorio + outros_nao_dedutiveis

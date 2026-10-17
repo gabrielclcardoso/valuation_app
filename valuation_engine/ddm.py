@@ -163,9 +163,11 @@ def calculate_financials_ddm(
 
         for t, taxa in enumerate(taxas, start=1):
             g_dec = float(taxa) / 100.0
+            vpa_inicio_ano = vpa_atual
             dpa_atual = dpa_atual * (1.0 + g_dec)
             lpa_atual = lpa_atual * (1.0 + g_dec)
             vpa_atual = vpa_atual + lpa_atual - dpa_atual
+            roe_implicito_t = (lpa_atual / vpa_inicio_ano * 100.0) if vpa_inicio_ano > 0 else 0.0
             pv = dpa_atual / ((1.0 + ke_dec) ** t)
             soma_pv_dpa += pv
             projecoes.append(
@@ -175,13 +177,15 @@ def calculate_financials_ddm(
                     "lpa_projetado": round(lpa_atual, 4),
                     "dpa_projetado": round(dpa_atual, 4),
                     "vpa_projetado": round(vpa_atual, 4),
+                    "roe_implicito_pct": round(roe_implicito_t, 2),
                     "valor_presente": round(pv, 4),
                 }
             )
 
-        # Valor Terminal: na perpetuidade, o lucro cresce a g_perp e o payout
-        # converge para o nível sustentável teórico (1 - g_perp / ROE)
-        lpa_terminal = lpa_atual * (1.0 + g_perp_dec)
+        # Valor Terminal Clean Surplus: na perpetuidade (Ano T+1), o capital próprio acumulado (VPA_T)
+        # é remunerado pelo ROE estrutural (garantindo que a retenção acumulada nos anos 1..T gere valor)
+        # e o payout converge para o nível sustentável teórico (1 - g_perp / ROE).
+        lpa_terminal = max(lpa_atual * (1.0 + g_perp_dec), vpa_atual * roe_dec)
         dpa_terminal = lpa_terminal * payout_sustentavel_perp
         valor_terminal_dpa = dpa_terminal / (ke_dec - g_perp_dec)
         vp_terminal_dpa = valor_terminal_dpa / ((1.0 + ke_dec) ** len(taxas))
