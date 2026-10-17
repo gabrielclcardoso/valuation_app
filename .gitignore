@@ -221,5 +221,7 @@ __marimo__/
 data/*.db
 data/*.db-wal
 data/*.db-shm
+data/cvm_cache/
 reports/*.pdf
 valuations/*.json
+

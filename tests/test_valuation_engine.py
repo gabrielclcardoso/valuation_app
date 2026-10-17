@@ -1578,7 +1578,185 @@ console.log(JSON.stringify(out));
         self.assertEqual(js_out["sotp"]["ro_dpaBazin"], res_sotp["detalhes"]["metrica_bazin"]["dpa_liquido"])
         self.assertEqual(js_out["sotp"]["rx_dpaBazin"], res_sotp["detalhes"]["metrica_bazin"]["dpa_liquido"])
 
+    def test_cvm_fetcher_synthetic_zip_con_and_ind_fallback(self):
+        """Valida extração determinística de ZIPs CVM (fallback con->ind, escala de ações, IFRS 16 e CPC 25)."""
+        import tempfile
+        import zipfile
+        from pathlib import Path
+        from valuation_engine.cvm_fetcher import (
+            fetch_cvm_accounting_data,
+            format_cvm_markdown_report,
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_cache = Path(tmpdir)
+
+            def _build_mock_cvm_zip(zip_path: Path, prefix: str, year: int, is_itr: bool = False):
+                dt_ref = f"{year}-06-30" if is_itr else f"{year}-12-31"
+                dt_prev = f"{year - 1}-12-31"
+                with zipfile.ZipFile(zip_path, "w") as zf:
+                    # 1. Metadata CSV
+                    meta_csv = (
+                        "CNPJ_CIA;DT_REFER;VERSAO;DENOM_CIA;CD_CVM\n"
+                        f"76.484.013/0001-45;{dt_ref};1;CIA SANEAMENTO DO PARANA - SANEPAR;018627\n"
+                        f"61.532.644/0001-15;{dt_ref};1;ITAÚSA S.A.;007617\n"
+                    )
+                    zf.writestr(f"{prefix}_cia_aberta_{year}.csv", meta_csv.encode("latin-1"))
+
+                    # 2. Composição do Capital (SAPR4 em UNIDADE, ITSA4 em MILHAR)
+                    cap_csv = (
+                        "CNPJ_CIA;DT_REFER;VERSAO;QT_ACAO_ORDIN_CAP_INTEGR;QT_ACAO_PREF_CAP_INTEGR;"
+                        "QT_ACAO_TOTAL_CAP_INTEGR;QT_ACAO_ORDIN_TESOURO;QT_ACAO_PREF_TESOURO;QT_ACAO_TOTAL_TESOURO\n"
+                        f"76.484.013/0001-45;{dt_ref};1;503735259;1007470268;1511205527;0;0;0\n"
+                        f"61.532.644/0001-15;{dt_ref};1;3853600;7360100;11213700;0;6400;6400\n"
+                    )
+                    zf.writestr(f"{prefix}_cia_aberta_composicao_capital_{year}.csv", cap_csv.encode("latin-1"))
+
+                    # 3. BPA e BPP (SAPR4 apenas em IND; CON zerado)
+                    hdr = "CNPJ_CIA;DT_REFER;VERSAO;DENOM_CIA;CD_CVM;GRUPO_DFP;MOEDA;ESCALA_MOEDA;ORDEM_EXERC;DT_INI_EXERC;DT_FIM_EXERC;CD_CONTA;DS_CONTA;VL_CONTA;ST_CONTA_FIXA\n"
+                    zf.writestr(f"{prefix}_cia_aberta_BPA_con_{year}.csv", hdr.encode("latin-1"))
+                    zf.writestr(f"{prefix}_cia_aberta_BPP_con_{year}.csv", hdr.encode("latin-1"))
+                    zf.writestr(f"{prefix}_cia_aberta_DRE_con_{year}.csv", hdr.encode("latin-1"))
+                    zf.writestr(f"{prefix}_cia_aberta_DFC_MI_con_{year}.csv", hdr.encode("latin-1"))
+
+                    bpa_ind = (
+                        hdr
+                        + f"76.484.013/0001-45;{dt_ref};1;SANEPAR;018627;BPA;REAL;MIL;ÚLTIMO;;{dt_ref};1.01.01;Caixa e Equivalentes de Caixa;4662450;S\n"
+                        + f"61.532.644/0001-15;{dt_ref};1;ITAUSA;007617;BPA;REAL;MIL;ÚLTIMO;;{dt_ref};1.01.01;Caixa e Equivalentes de Caixa;3000000;S\n"
+                    )
+                    zf.writestr(f"{prefix}_cia_aberta_BPA_ind_{year}.csv", bpa_ind.encode("latin-1"))
+
+                    bpp_ind = (
+                        hdr
+                        + f"76.484.013/0001-45;{dt_ref};1;SANEPAR;018627;BPP;REAL;MIL;ÚLTIMO;;{dt_ref};2.01.04;Empréstimos e Financiamentos;1247010;S\n"
+                        + f"76.484.013/0001-45;{dt_ref};1;SANEPAR;018627;BPP;REAL;MIL;ÚLTIMO;;{dt_ref};2.01.04.03;Financiamento por Arrendamento;138890;N\n"
+                        + f"76.484.013/0001-45;{dt_ref};1;SANEPAR;018627;BPP;REAL;MIL;ÚLTIMO;;{dt_ref};2.01.05.02.09;Passivo Regulatório;3305438;N\n"
+                        + f"76.484.013/0001-45;{dt_ref};1;SANEPAR;018627;BPP;REAL;MIL;ÚLTIMO;;{dt_ref};2.02.01;Empréstimos e Financiamentos;6003010;S\n"
+                        + f"76.484.013/0001-45;{dt_ref};1;SANEPAR;018627;BPP;REAL;MIL;ÚLTIMO;;{dt_ref};2.02.01.03;Financiamento por Arrendamento;386790;N\n"
+                        + f"76.484.013/0001-45;{dt_ref};1;SANEPAR;018627;BPP;REAL;MIL;ÚLTIMO;;{dt_ref};2.02.04.01;Provisões Fiscais Previdenciárias Trabalhistas e Cíveis;1000000;S\n"
+                        + f"76.484.013/0001-45;{dt_ref};1;SANEPAR;018627;BPP;REAL;MIL;ÚLTIMO;;{dt_ref};2.02.04.01.01;Provisões Fiscais;300000;N\n"
+                        + f"76.484.013/0001-45;{dt_ref};1;SANEPAR;018627;BPP;REAL;MIL;ÚLTIMO;;{dt_ref};2.02.04.01.02;Provisões Trabalhistas;700000;N\n"
+                        + f"76.484.013/0001-45;{dt_ref};1;SANEPAR;018627;BPP;REAL;MIL;ÚLTIMO;;{dt_ref};2.02.04.02.04;Provisões para Plano de Aposentadoria e Assistência Médica;1100000;N\n"
+                        + f"76.484.013/0001-45;{dt_ref};1;SANEPAR;018627;BPP;REAL;MIL;ÚLTIMO;;{dt_ref};2.03;Patrimônio Líquido;12103880;S\n"
+                        + f"76.484.013/0001-45;{dt_ref};1;SANEPAR;018627;BPP;REAL;MIL;ÚLTIMO;;{dt_ref};2.03.01;Capital Social Realizado;5996137;S\n"
+                        + f"61.532.644/0001-15;{dt_ref};1;ITAUSA;007617;BPP;REAL;MIL;ÚLTIMO;;{dt_ref};2.03;Patrimônio Líquido;93790000;S\n"
+                    )
+                    zf.writestr(f"{prefix}_cia_aberta_BPP_ind_{year}.csv", bpp_ind.encode("latin-1"))
+
+                    dre_ind = (
+                        hdr
+                        + f"76.484.013/0001-45;{dt_ref};1;SANEPAR;018627;DRE;REAL;MIL;ÚLTIMO;{year}-01-01;{dt_ref};3.01;Receita de Venda de Bens e/ou Serviços;7200000;S\n"
+                        + f"76.484.013/0001-45;{dt_ref};1;SANEPAR;018627;DRE;REAL;MIL;ÚLTIMO;{year}-01-01;{dt_ref};3.05;Resultado Antes do Resultado Financeiro e dos Tributos;2400000;S\n"
+                        + f"76.484.013/0001-45;{dt_ref};1;SANEPAR;018627;DRE;REAL;MIL;ÚLTIMO;{year}-01-01;{dt_ref};3.11;Lucro/Prejuízo do Período;2000000;S\n"
+                        + f"76.484.013/0001-45;{dt_ref};1;SANEPAR;018627;DRE;REAL;MIL;PENÚLTIMO;{year-1}-01-01;{dt_prev};3.01;Receita de Venda de Bens e/ou Serviços;6800000;S\n"
+                        + f"76.484.013/0001-45;{dt_ref};1;SANEPAR;018627;DRE;REAL;MIL;PENÚLTIMO;{year-1}-01-01;{dt_prev};3.11;Lucro/Prejuízo do Período;1600000;S\n"
+                    )
+                    zf.writestr(f"{prefix}_cia_aberta_DRE_ind_{year}.csv", dre_ind.encode("latin-1"))
+
+                    dfc_ind = (
+                        hdr
+                        + f"76.484.013/0001-45;{dt_ref};1;SANEPAR;018627;DFC;REAL;MIL;ÚLTIMO;{year}-01-01;{dt_ref};6.01;Caixa Líquido Atividades Operacionais;3500000;S\n"
+                        + f"76.484.013/0001-45;{dt_ref};1;SANEPAR;018627;DFC;REAL;MIL;ÚLTIMO;{year}-01-01;{dt_ref};6.01.01.02;Depreciações e Amortizações;600000;N\n"
+                        + f"76.484.013/0001-45;{dt_ref};1;SANEPAR;018627;DFC;REAL;MIL;ÚLTIMO;{year}-01-01;{dt_ref};6.02.01;Aplicação no Imobilizado e Intangível;-2000000;N\n"
+                        + f"76.484.013/0001-45;{dt_ref};1;SANEPAR;018627;DFC;REAL;MIL;ÚLTIMO;{year}-01-01;{dt_ref};6.03.04;Pagamentos de Arrendamentos Mercantis;-150000;N\n"
+                        + f"76.484.013/0001-45;{dt_ref};1;SANEPAR;018627;DFC;REAL;MIL;PENÚLTIMO;{year-1}-01-01;{dt_prev};6.01;Caixa Líquido Atividades Operacionais;3000000;S\n"
+                        + f"76.484.013/0001-45;{dt_ref};1;SANEPAR;018627;DFC;REAL;MIL;PENÚLTIMO;{year-1}-01-01;{dt_prev};6.02.01;Aplicação no Imobilizado e Intangível;-1800000;N\n"
+                    )
+                    zf.writestr(f"{prefix}_cia_aberta_DFC_MI_ind_{year}.csv", dfc_ind.encode("latin-1"))
+
+            _build_mock_cvm_zip(tmp_cache / "dfp_cia_aberta_2025.zip", "dfp", 2025, is_itr=False)
+            _build_mock_cvm_zip(tmp_cache / "dfp_cia_aberta_2024.zip", "dfp", 2024, is_itr=False)
+            _build_mock_cvm_zip(tmp_cache / "itr_cia_aberta_2026.zip", "itr", 2026, is_itr=True)
+
+            # 1. Testar SAPR4 (Fallback con->ind, IFRS 16 segregado, Provisões CPC 25 sem misturar 2.03.01 Capital Social)
+            sapr = fetch_cvm_accounting_data("SAPR4", ano_dfp=2025, ano_itr=2026, cache_dir=tmp_cache)
+            self.assertEqual(sapr["cd_cvm"], "018627")
+            self.assertAlmostEqual(sapr["capital_social"]["acoes_ex_tesouraria_mi"], 1511.2055, places=3)
+
+            bp = sapr["balanco_itr_recente"]
+            self.assertEqual(bp["escopo"], "ind")
+            # Dívida CP ex-IFRS16 = 1247.01 - 138.89 = 1108.12 | LP ex-IFRS16 = 6003.01 - 386.79 = 5616.22
+            self.assertAlmostEqual(bp["divida_bruta_ex_ifrs16_mi"], 6724.34, places=2)
+            self.assertAlmostEqual(bp["passivo_arrendamento_ifrs16_total_mi"], 525.68, places=2)
+            self.assertAlmostEqual(bp["divida_liquida_ex_ifrs16_mi"], 6724.34 - 4662.45, places=2)
+            # Provisões CPC 25 = 1000.00 Mi (não deve incluir Capital Social 2.03.01 nem Passivo Atuarial)
+            self.assertAlmostEqual(bp["provisoes_contingencias_cpc25_mi"], 1000.0, places=2)
+            self.assertAlmostEqual(bp["pct_contingencia_dedutivel_cvm"], 70.0, places=2)
+            self.assertAlmostEqual(bp["passivo_atuarial_previdencia_mi"], 1100.0, places=2)
+            self.assertAlmostEqual(bp["passivo_regulatorio_liquido_mi"], 3305.44, places=2)
+
+            md = format_cvm_markdown_report(sapr)
+            self.assertIn("DOSSIÊ CONTÁBIL CVM", md)
+            self.assertIn("Sugestão `--pct-contingencia-dedutivel`: `70.00%`", md)
+
+            # 2. Testar ITSA4 (Detecção de escala MILHAR no composicao_capital)
+            itsa = fetch_cvm_accounting_data("ITSA4", ano_dfp=2025, ano_itr=2026, cache_dir=tmp_cache)
+            self.assertEqual(itsa["capital_social"]["escala_acoes_detectada"], "MILHAR")
+            self.assertAlmostEqual(itsa["capital_social"]["acoes_ex_tesouraria_mi"], 11207.3, places=1)
+            self.assertAlmostEqual(itsa["balanco_itr_recente"]["vpa_controlador_rs"], 93790.0 / 11207.3, places=2)
+
+    def test_pdf_slicer_release_and_itr_notes(self):
+        """Valida o fatiador cirúrgico de páginas de Releases e Notas Explicativas de ITR/DFP."""
+        from valuation_engine.pdf_slicer import (
+            _slice_release_pages,
+            _slice_itr_dfp_notes,
+            format_pdf_slices_markdown,
+        )
+
+        mock_release_pages = [
+            "CAPA DO RELEASE 2T26 - SUMÁRIO .... .... .... ....",
+            (
+                "DESTAQUES FINANCEIROS E OPERACIONAIS 2T26\n"
+                "Receita Líquida: 6.965,00 | 6.600,00 | +5,5%\n"
+                "EBITDA-AL Normalizado: 2.802,00 | 2.600,00 | +7,8%\n"
+                "Capex: 935,00 | 882,00 | +6,0%\n"
+                "Fluxo de Caixa Operacional Livre (FCOL): 1.242,00 | 1.128,00 | +10,1%\n"
+                "Dívida Líquida: 1.096,00 | Alavancagem: -0,10x\n"
+            ),
+            "Página institucional sobre prêmios de ESG sem tabelas financeiras.",
+        ]
+        rel_slices = _slice_release_pages(mock_release_pages)
+        self.assertEqual(len(rel_slices), 1)
+        self.assertEqual(rel_slices[0]["pagina"], 2)
+        self.assertIn("EBITDA-AL", rel_slices[0]["trecho"])
+
+        mock_itr_pages = [
+            "Pág 1 Capa ITR",
+            "Pág 2 Balanço Bruto",
+            "Pág 3 DRE Bruta",
+            "Pág 4 DFC Bruta",
+            "Pág 5 DMPL Bruta",
+            (
+                "Nota 23. Provisões para processos judiciais e administrativos (contingências)\n"
+                "As perdas prováveis estão provisionadas conforme segue:\n"
+                "Cível: 465.140 | Trabalhista: 187.191 | Tributária / Fiscal: 947.792\n"
+                "Total consolidado: 1.600.123 em 06/2026 vs 1.559.687 em 12/2025.\n"
+            ),
+            "Nota 24. Fornecedores comerciais diversos sem relevância para quase-dívida.",
+        ]
+        itr_slices = _slice_itr_dfp_notes(mock_itr_pages)
+        self.assertEqual(len(itr_slices), 1)
+        self.assertEqual(itr_slices[0]["pagina"], 6)
+        self.assertIn("Provisões e Contingências", itr_slices[0]["topicos"][0])
+
+        md_out = format_pdf_slices_markdown({
+            "ticker": "TIMS3",
+            "reports_dir": "reports",
+            "matched_pdfs_count": 1,
+            "documents": [{
+                "filename": "Release 2T26 TIM.pdf",
+                "doc_kind": "RELEASE",
+                "size_kb": 1200.0,
+                "total_pages": 3,
+                "sliced_pages_count": len(rel_slices),
+                "slices": rel_slices,
+            }],
+        })
+        self.assertIn("Release 2T26 TIM.pdf", md_out)
+        self.assertIn("[Página 2]", md_out)
+
 
 if __name__ == "__main__":
     unittest.main()
+
 

@@ -24,6 +24,10 @@ from valuation_engine import (
     route_company,
     save_valuation_json,
     print_dossier_summary,
+    fetch_cvm_accounting_data,
+    format_cvm_markdown_report,
+    slice_company_pdfs,
+    format_pdf_slices_markdown,
 )
 
 
@@ -36,6 +40,18 @@ def main():
     parser.add_argument("--ntnb", type=float, default=None, help="Taxa da NTN-B para ancoragem de risco (Custo de Capital)")
     
     subparsers = parser.add_subparsers(dest="command", required=True)
+
+    # 0. PREPARE (Extração Contábil Determinística CVM + Slicer Cirúrgico de PDFs)
+    prep_p = subparsers.add_parser(
+        "prepare",
+        help="Extrair dados contábeis estruturados da CVM (DFP/ITR) e fatiar Releases/Notas em reports/",
+    )
+    prep_p.add_argument("--ticker", required=True, help="Ticker da ação (ex: TIMS3, SAPR4, ITUB4, ITSA4, CXSE3)")
+    prep_p.add_argument("--ano-dfp", type=int, default=None, help="Ano do DFP base na CVM (padrão: ano anterior)")
+    prep_p.add_argument("--ano-itr", type=int, default=None, help="Ano do ITR na CVM (padrão: ano atual)")
+    prep_p.add_argument("--trimestre", type=int, default=None, help="Trimestre específico do ITR (1, 2 ou 3)")
+    prep_p.add_argument("--sem-pdf", action="store_true", default=False, help="Pular extração cirúrgica de PDFs locais")
+    prep_p.add_argument("--out-json", default=None, help="Salvar dossiê bruto extraído em arquivo JSON (opcional)")
 
     # 1. ROUTE
     route_p = subparsers.add_parser("route", help="Identificar metodologia adequada para o ticker ou setor")
@@ -158,6 +174,34 @@ def main():
     sau_p.add_argument("--out")
 
     args = parser.parse_args()
+
+    if args.command == "prepare":
+        import json
+
+        cvm_data = fetch_cvm_accounting_data(
+            ticker=args.ticker,
+            ano_dfp=args.ano_dfp,
+            ano_itr=args.ano_itr,
+            trimestre_itr=args.trimestre,
+        )
+        print(format_cvm_markdown_report(cvm_data))
+        print()
+
+        pdf_data = {}
+        if not args.sem_pdf:
+            pdf_data = slice_company_pdfs(
+                ticker=args.ticker,
+                denom_cia=cvm_data.get("denom_cia", ""),
+            )
+            print(format_pdf_slices_markdown(pdf_data))
+
+        if args.out_json:
+            out_p = Path(args.out_json)
+            out_p.parent.mkdir(parents=True, exist_ok=True)
+            with open(out_p, "w", encoding="utf-8") as f_out:
+                json.dump({"cvm": cvm_data, "pdfs_locais": pdf_data}, f_out, ensure_ascii=False, indent=2)
+            print(f"\n[OK] Dossiê bruto salvo em: {out_p}")
+        return
 
     if args.command == "route":
         res = route_company(ticker=args.ticker, setor=args.setor)

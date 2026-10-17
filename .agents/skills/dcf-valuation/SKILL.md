@@ -44,32 +44,45 @@ flowchart TD
 
 ## 📋 As 4 Fases de Execução (Rigor Metodológico)
 
-### Fase 1: Coleta Bruta e Pre-Flight Checklist (Isolando Fatos)
+### Fase 1: Coleta Determinística CVM + Slicer Cirúrgico e Pre-Flight Checklist (Isolando Fatos)
+
+> [!IMPORTANT]
+> **PASSO ZERO OBRIGATÓRIO — PIPELINE PROGRAMÁTICO (`valuation_cli.py prepare`):**
+> Antes de qualquer busca manual em PDFs ou na web, execute **OBRIGATORIAMENTE** o comando de preparação determinística da CLI:
+> ```bash
+> .venv/bin/python valuation_cli.py prepare --ticker <TICKER>
+> ```
+> **O que este comando faz automaticamente por você (Zero Alucinação e Zero Gasto de Contexto):**
+> 1. **Extração Contábil Oficial CVM (`dados.cvm.gov.br`):** Baixa e faz cache em `data/cvm_cache/` dos arquivos ZIP oficiais de **DFP** ($T$ e $T-1$, cobrindo a série histórica comparativa de **3 anos fechados**: $T-2, T-1, T$) e **ITR** mais recente ($t=0$), tratando automaticamente empresas sem subsidiárias consolidadas (`con` $\to$ fallback `ind`) e escalas de ações (`UNIDADE` vs `MILHAR`).
+> 2. **Tabelas Prontas para o CLI (em R$ Milhões):** Entrega de forma 100% determinística:
+>    * **Capital Social Ex-Tesouraria (`--num-acoes`)**: Ações ON, PN e Total líquidas de tesouraria.
+>    * **Balanço Patrimonial ($t=0$)**: `Caixa e Liquidez Imediata`, `Dívida Bruta Ex-IFRS 16`, `Passivo de Arrendamento (IFRS 16)` segregado, `Dívida Líquida Ex-IFRS 16`, `Dívida Líquida Com IFRS 16`, `Provisões Fiscais/Trabalhistas/Cíveis (CPC 25)` com sugestão de `--pct-contingencia-dedutivel`, `Passivo Atuarial`, `Passivo Regulatório Líquido`, `PL Controlador` e `VPA Controlador (--vpa)`, além da visão **Controladora Individual (`IND`)** para Holdings SOTP (`--divida-holding` e `--despesas-adm`).
+>    * **Série Histórica de 3 Anos de DRE e DFC + Vetores Prontos**: `Receita Líquida`, `EBIT`, `D&A`, `EBITDA Contábil`, `Lucro Líquido Controlador`, `ROE Contábil`, `FCO`, `Juros Pagos (FCO vs Financiamento)`, `Juros e Principal de Arrendamento Pagos`, `CapEx Caixa`, `Dividendos/JCP Pagos e Recebidos`, e os vetores prontos de `--historico-fcf` e `--cagr-historico` (tanto com quanto sem IFRS 16).
+> 3. **Fatiamento Cirúrgico de PDFs Locais (`reports/`):** Localiza automaticamente os PDFs da empresa em `reports/` (priorizando **Releases de Resultados** para métricas gerenciais como `EBITDA-AL`, `FCOL`, `RAB`, `ROE Recorrente`, `PDD/NPL`, `Sinistralidade`, `Guidance`, e fatiando **apenas as Notas Explicativas críticas** de eventuais ITR/DFP presentes, ignorando 95% das páginas irrelevantes).
+> * **PROIBIÇÃO DE VARREDURA CEGA EM PDFs:** É **TERMINANTEMENTE PROIBIDO** rodar múltiplos comandos manuais de `pdftotext` + `grep` cegos em PDFs de DFP/ITR de 200 páginas para procurar Balanço, DRE, DFC ou Quantidade de Ações quando o comando `prepare` já extraiu esses números diretamente da CVM. Use os PDFs de `reports/` (via saída do `prepare` ou consulta pontual) apenas para indicadores gerenciais não-padronizados pela CVM ou detalhes específicos de notas explicativas.
 
 > [!WARNING]
 > **REGRA DE ATUALIDADE TEMPORAL E CHECKLIST OBRIGATÓRIO (ANTI-DESATUALIZAÇÃO):**
 > * **Verifique o ano civil atual antes de pesquisar:** Execute `date` ou leia a metadata do sistema.
 > * **NUNCA chumbe anos passados nas buscas iniciais** (ex: NUNCA pesquise termos fixos como `"DFP 2024"` ou `"4T24"` antes de saber o ano corrente).
-> * **Acesse primeiro a Central de Resultados oficial:**
->   Faça buscas como `site:ri.<empresa>.com.br "Central de Resultados"` ou `site:cvm.gov.br "<empresa>" "DFP"`.
-> * **Protocolo Inteligente de Coleta Documental (`reports/` + RI/CVM sem Travamento Rígido):**
->   Se houver arquivos na pasta `reports/`, utilize-os imediatamente como fonte primária da verdade. Combine de forma complementar as informações gerenciais e contábeis disponíveis (sejam elas fornecidas via **Releases de Resultados** ou via **DFP Anual com Relatório da Administração + ITR Recente**):
->   1. **Fechamento Anual (`Release 4T` e/ou `DFP do Ano Anterior`):**
->      * Use o **Release 4T** ou o **Relatório da Administração da DFP** para obter as métricas anuais gerenciais conciliadas (`EBITDA-AL`, `FCOL pós-leasing`, `RAB Líquida Total`, `ROE Recorrente`, `DPA anual`).
->      * Use a **DFC da DFP Anual** (ou tabelas históricas do Release) para extrair as rubricas contábeis exatas exigidas pela CLI (`--fco`, `--juros-pagos`, `--capex-projetado`) e a série histórica de 3 anos (`--historico-fcf`). *(Atenção: Releases de 4T costumam trazer apenas $T$ e $T-1$; caso o ano $T-2$ não conste no Release ou na DFP local, busque-o no DFP/Release anterior no RI/CVM sem acionar Hard Stop desnecessário se o ano-base e o ITR atual já estiverem presentes).*
->   2. **Tendência Operacional Recente (`Release do Trimestre Mais Recente` ou `Comentários de Desempenho do ITR`):**
+> * **Protocolo Inteligente de Coleta Documental (`CVM prepare` + `reports/` sem Travamento Rígido):**
+>   Combine os dados oficiais extraídos pelo comando `prepare` (CVM) com os Releases/documentos em `reports/` (ou RI oficial caso `reports/` esteja vazio):
+>   1. **Fechamento Anual (`CVM DFP` + `Release 4T` quando disponível):**
+>      * Use a **série histórica de 3 anos da CVM** gerada pelo `prepare` para as rubricas contábeis exatas exigidas pela CLI (`--fco`, `--juros-pagos`, `--capex-projetado`, `--historico-fcf`).
+>      * Use o **Release 4T** (ou Relatório da Administração) para conciliar métricas gerenciais (`EBITDA-AL`, `FCOL pós-leasing`, `RAB Líquida Total`, `ROE Recorrente`).
+>   2. **Tendência Operacional Recente (`CVM ITR` + `Release do Trimestre Mais Recente`):**
 >      * Extraia a dinâmica do exercício corrente: `ROE recorrente recente`, `Cobertura de PDD (NPL 90+)`, `Sinistralidade (MLR)`, `RAB atualizada` e guidance.
->   3. **Posição Patrimonial em $t=0$ e Notas Explicativas (`ITR do Trimestre Mais Recente` + `DFP` quando aplicável):**
->      * Extraia do **ITR mais recente** o Balanço Patrimonial ($t=0$: `Dívida Bruta`, `Caixa e Aplicações`, `VPA`, `Ações ex-Tesouraria`) e audite obrigatoriamente as **Notas Explicativas de Provisões e Contingências (CPC 25)**, **Passivo Atuarial** e **Passivos Regulatórios**. *(Nota CPC 21: Caso alguma nota do ITR seja condensada e remeta à DFP de 31/12 — comum em passivos atuariais de fundos de pensão ou detalhes de concessão —, consulte a nota correspondente na DFP anual).*
->   * **Regra Anti-Falso Hard Stop:** NUNCA interrompa o valuation exigindo um "Release" se o usuário já forneceu a `DFP + ITR` na pasta `reports/` (ou vice-versa, se os Releases + ITR já contiverem todos os inputs necessários).
-> * **[OBRIGATÓRIO] PRE-FLIGHT CHECKLIST DE EVIDÊNCIA:** Antes de executar qualquer script Python da CLI, você DEVE imprimir no chat um bloco chamado "Evidência de Recência", listando: a URL/protocolo da CVM ou os arquivos exatos lidos em `reports/`, o Ano Base do FCFF, e o Trimestre do ITR utilizado. O script exigirá esses dados via `--ano-base` e `--trimestre-itr`.
+>   3. **Posição Patrimonial em $t=0$ e Notas Explicativas (`CVM ITR` + Notas Recortadas pelo `prepare`):**
+>      * Utilize o Balanço Patrimonial do ITR mais recente extraído da CVM ($t=0$: `Dívida Líquida Ex-IFRS 16` vs `Com IFRS 16`, `VPA`, `Ações ex-Tesouraria`, `Provisões CPC 25`, `Passivo Atuarial`, `Passivo Regulatório`) e valide os detalhes nas Notas Explicativas recortadas pelo `prepare`.
+>   * **Regra Anti-Falso Hard Stop:** Como o comando `prepare` já obtém `DFP` (3 anos) e `ITR` diretamente da CVM, **NUNCA** interrompa o valuation exigindo que o usuário baixe PDFs de DFP ou ITR se a CVM já retornou os dados contábeis! Caso falte apenas um dado gerencial específico (ex: `RAB`, `PDD/NPL` ou `Sinistralidade`) e não haja Release em `reports/`, busque-o pontualmente na web/RI ou solicite apenas o **Release de Resultados** correspondente.
+> * **[OBRIGATÓRIO] PRE-FLIGHT CHECKLIST DE EVIDÊNCIA:** Antes de executar o comando de cálculo da CLI (`dcf`, `financials`, `holding`, `saude`), você DEVE imprimir no chat um bloco chamado "Evidência de Recência", listando: o Código CVM / data-base extraídos via `valuation_cli.py prepare`, os arquivos lidos em `reports/`, o Ano Base do FCFF, e o Trimestre do ITR utilizado. O script exigirá esses dados via `--ano-base` e `--trimestre-itr`.
 
 > [!CAUTION]
-> **[HARD STOP] PROTOCOLO DE FALLBACK (ANTI-ALUCINAÇÃO EXTREMA):** Se após verificar a pasta `reports/` e realizar a busca inicial (CVM e site de RI) você NÃO conseguir acessar os documentos primários do último ano fechado (DFP ou Release 4T) e do trimestre mais recente (ITR) da empresa:
+> **[HARD STOP] PROTOCOLO DE FALLBACK (ANTI-ALUCINAÇÃO EXTREMA):** Se após rodar `python valuation_cli.py prepare --ticker <TICKER>`, verificar a pasta `reports/` e realizar a busca complementar no site de RI você NÃO conseguir obter um indicador gerencial indispensável para o modelo:
 > 1. **PARE IMEDIATAMENTE.**
 > 2. NÃO adivinhe números, NÃO interpole, e NÃO use dados de portais secundários ou agregadores (ex: StatusInvest, Fundamentus, Yahoo Finance).
-> 3. Avise o usuário **ESPECIFICANDO EXATAMENTE** qual período ele deve baixar (ex: DFP/Release 2025 e ITR/Release 2T26): *"Não consegui acessar os documentos primários necessários. Por favor, baixe os PDFs do [ESPECIFIQUE O DOCUMENTO E PERÍODO], coloque-os na pasta `reports/` e me avise quando estiverem prontos."*
-> 4. Aguarde a confirmação explícita do usuário antes de retomar a coleta ou passar para a Fase 2.
+> 3. Avise o usuário **ESPECIFICANDO EXATAMENTE** qual documento gerencial ele deve colocar em `reports/` (preferencialmente o **Release de Resultados** do último trimestre ou do 4T): *"Os dados contábeis da CVM foram carregados, mas para calibrar [INDICADOR GERENCIAL] sem alucinar, por favor coloque o PDF do Release de Resultados [PERÍODO] na pasta `reports/` e me avise."*
+> 4. Aguarde a confirmação explícita do usuário antes de passar para a Fase 2.
 
 #### 1.1 Levantamento Histórico Obrigatório (3 a 5 Anos - Anti-Distorção de Base):
 * Colete a série histórica de **Receita Líquida, EBITDA e Fluxo de Caixa Livre da Firma (FCFF)** dos últimos 3 exercícios fechados.
