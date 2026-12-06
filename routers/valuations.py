@@ -1,88 +1,74 @@
 # routers/valuations.py
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
-from typing import List
-import json
 
 from database import get_db
 from models import ValuationDB
-from schemas import ValuationCreate, ValuationResponse
+from schemas import ValuationRecordResponse, ValuationSaveRequest
 from security import get_current_user_id
+from valuation_engine.schemas.outputs import ValuationResult
 
 router = APIRouter(tags=["Valuations"])
 
 
-@router.post("/valuations", response_model=ValuationResponse)
+@router.post("/valuations", response_model=ValuationRecordResponse)
 def save_valuation(
-    valuation: ValuationCreate,
+    req: ValuationSaveRequest,
     db: Session = Depends(get_db),
     user_id: int = Depends(get_current_user_id),
 ):
-    # Converte a lista do front em String para o Banco de Dados
-    taxas_string = json.dumps(valuation.taxas_crescimento)
-    detalhes_string = (
-        json.dumps(valuation.detalhes)
-        if isinstance(valuation.detalhes, (dict, list))
-        else (valuation.detalhes if isinstance(valuation.detalhes, str) else None)
-    )
-
-    novo_valuation = ValuationDB(
+    row = ValuationDB(
         usuario_id=user_id,
-        ticker=valuation.ticker,
-        preco_atual=valuation.preco_atual,
-        fclf_inicial=valuation.fclf_inicial,
-        anos_projecao=valuation.anos_projecao,
-        taxas_crescimento=taxas_string,
-        wacc=valuation.wacc,
-        cresc_perp=valuation.cresc_perp,
-        divida_liquida=valuation.divida_liquida,
-        num_acoes=valuation.num_acoes,
-        margem_seguranca=valuation.margem_seguranca,
-        preco_justo=valuation.preco_justo,
-        preco_teto=valuation.preco_teto,
-        modelo=valuation.modelo or "dcf_fcff",
-        detalhes=detalhes_string,
+        ticker=req.ticker,
+        modelo=req.result.modelo,
+        preco_atual=req.preco_atual,
+        preco_justo=req.result.preco_justo,
+        preco_teto=req.result.preco_teto,
+        margem_seguranca=req.result.margem_seguranca,
+        payload_json=req.result.model_dump_json(),
     )
-    db.add(novo_valuation)
+    db.add(row)
     db.commit()
-    db.refresh(novo_valuation)
+    db.refresh(row)
 
-    resposta = novo_valuation.__dict__.copy()
-    resposta.pop("_sa_instance_state", None)
-    resposta["taxas_crescimento"] = json.loads(novo_valuation.taxas_crescimento)
-    if novo_valuation.detalhes:
-        try:
-            resposta["detalhes"] = json.loads(novo_valuation.detalhes)
-        except Exception:
-            resposta["detalhes"] = novo_valuation.detalhes
-    else:
-        resposta["detalhes"] = None
+    return ValuationRecordResponse(
+        id=row.id,
+        ticker=row.ticker,
+        modelo=row.modelo,
+        preco_atual=row.preco_atual,
+        preco_justo=row.preco_justo,
+        preco_teto=row.preco_teto,
+        margem_seguranca=row.margem_seguranca,
+        result=req.result,
+        criado_em=row.criado_em,
+    )
 
-    return resposta
 
-
-@router.get("/valuations", response_model=List[ValuationResponse])
+@router.get("/valuations", response_model=list[ValuationRecordResponse])
 def list_valuations(
     db: Session = Depends(get_db), user_id: int = Depends(get_current_user_id)
 ):
-    history = db.query(ValuationDB).filter(ValuationDB.usuario_id == user_id).all()
+    history = (
+        db.query(ValuationDB)
+        .filter(ValuationDB.usuario_id == user_id)
+        .order_by(ValuationDB.id.desc())
+        .all()
+    )
 
-    resultado = []
-    for item in history:
-        dados = item.__dict__.copy()
-        dados.pop("_sa_instance_state", None)
-        dados["taxas_crescimento"] = json.loads(item.taxas_crescimento)
-        dados["modelo"] = item.modelo or "dcf_fcff"
-        if item.detalhes:
-            try:
-                dados["detalhes"] = json.loads(item.detalhes)
-            except Exception:
-                dados["detalhes"] = item.detalhes
-        else:
-            dados["detalhes"] = None
-        resultado.append(dados)
-
-    return resultado
+    return [
+        ValuationRecordResponse(
+            id=row.id,
+            ticker=row.ticker,
+            modelo=row.modelo,
+            preco_atual=row.preco_atual,
+            preco_justo=row.preco_justo,
+            preco_teto=row.preco_teto,
+            margem_seguranca=row.margem_seguranca,
+            result=ValuationResult.model_validate_json(row.payload_json),
+            criado_em=row.criado_em,
+        )
+        for row in history
+    ]
 
 
 @router.delete("/valuations/{valuation_id}")
