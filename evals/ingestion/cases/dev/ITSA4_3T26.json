@@ -1,0 +1,69 @@
+{
+  "ticker": "ITSA4",
+  "split": "dev",
+  "modelo_esperado": "sotp_holding",
+  "ano_dfp": 2025,
+  "ano_itr": 2026,
+  "trimestre_itr": 3,
+  "reference_year": 2026,
+  "cvm_assertions": [
+    {
+      "path": "capital_social.acoes_ex_tesouraria_mi",
+      "expected": 11207.35,
+      "rel_tol": 0.005
+    },
+    {
+      "path": "balanco_itr_recente.vpa_controlador_rs",
+      "expected": 8.7419,
+      "rel_tol": 0.005
+    },
+    {
+      "path": "controladora_individual.divida_liquida_ex_ifrs16_mi",
+      "expected": 901.0,
+      "rel_tol": 0.01,
+      "note": "Itaúsa 3T26 Release p.1/p.7/p.8 reports Holding Net Debt +R$ 901M (Gross Debt 3,079M - Cash 2,178M); excludes 1.01.02.01.02 R$ 1,550M FVPL NTS stake"
+    },
+    {
+      "path": "controladora_individual.despesas_gerais_adm_anual_dfp_mi",
+      "expected": 185.0,
+      "rel_tol": 0.01
+    },
+    {
+      "path": "controladora_individual.dividendos_jcp_recebidos_anual_dfp_mi",
+      "expected": 18655.0,
+      "rel_tol": 0.01
+    }
+  ],
+  "cvm_invariants": [
+    {
+      "name": "individual_holding_present",
+      "path": "controladora_individual",
+      "op": "not_none"
+    },
+    {
+      "name": "2024_roe_available",
+      "path": "historico_anual.2024.roe_contabil_pct",
+      "op": "not_none"
+    }
+  ],
+  "pdf_assertions": {
+    "expect_pdf_found": true,
+    "max_matched_pdfs": 1,
+    "required_facts": [
+      { "name": "Itau", "pattern": "ita[úu]", "required": true },
+      { "name": "Desconto de Holding", "pattern": "desconto", "required": true },
+      { "name": "NAV", "pattern": "\\bnav\\b", "required": true },
+      { "name": "Divida Liquida", "pattern": "d[íi]vida\\s+l[íi]quida", "required": true },
+      { "name": "Despesas Administrativas", "pattern": "despesas\\s+(?:gerais\\s+e\\s+)?administrativas", "required": true },
+      { "name": "Dividendos / JCP", "pattern": "dividendos|\\bjcp\\b", "required": true }
+    ],
+    "max_pdf_chars": 35000,
+    "max_truncated_slices": 0
+  },
+  "markdown_assertions": {
+    "must_contain": ["Visão Controladora Individual"],
+    "must_not_contain": ["VETORES HISTÓRICOS PRONTOS PARA O JSON SPEC"],
+    "max_cvm_chars": 7000
+  },
+  "notes": "Holding SOTP. Must highlight individual parent debt/G&A and omit DCF FCFF vectors."
+}

@@ -1,0 +1,62 @@
+{
+  "ticker": "WEGE3",
+  "split": "held_out",
+  "modelo_esperado": "dcf_fcff",
+  "ano_dfp": 2025,
+  "ano_itr": 2026,
+  "trimestre_itr": 3,
+  "reference_year": 2026,
+  "cvm_assertions": [
+    {
+      "path": "capital_social.acoes_ex_tesouraria_mi",
+      "expected": 4195.8297,
+      "rel_tol": 0.005
+    },
+    {
+      "path": "balanco_itr_recente.divida_liquida_ex_ifrs16_mi",
+      "expected": -2528.25,
+      "rel_tol": 0.005
+    },
+    {
+      "path": "historico_anual.2025.receita_liquida_mi",
+      "expected": 40804.11,
+      "rel_tol": 0.005
+    },
+    {
+      "path": "historico_anual.2025.ebit_mi",
+      "expected": 7998.74,
+      "rel_tol": 0.005
+    },
+    {
+      "path": "historico_anual.2025.fcff_contabil_com_ifrs16_mi",
+      "expected": 3876.59,
+      "rel_tol": 0.005
+    }
+  ],
+  "cvm_invariants": [
+    {
+      "name": "2024_roe_available",
+      "path": "historico_anual.2024.roe_contabil_pct",
+      "op": "not_none"
+    }
+  ],
+  "pdf_assertions": {
+    "expect_pdf_found": true,
+    "max_matched_pdfs": 1,
+    "required_facts": [
+      { "name": "ROIC", "pattern": "\\broic\\b", "required": true },
+      { "name": "EBITDA", "pattern": "ebitda", "required": true },
+      { "name": "Margem EBITDA", "pattern": "margem\\s+ebitda", "required": true },
+      { "name": "CapEx / Investimentos", "pattern": "\\bcapex\\b|investimentos", "required": true },
+      { "name": "Divida / Caixa", "pattern": "d[íi]vida|caixa", "required": true }
+    ],
+    "max_pdf_chars": 35000,
+    "max_truncated_slices": 0
+  },
+  "markdown_assertions": {
+    "must_contain": ["Receita Líquida", "CapEx Caixa", "DÍVIDA LÍQUIDA"],
+    "must_not_contain": [],
+    "max_cvm_chars": 7000
+  },
+  "notes": "Industrial capital goods (DCF FCFF). Tests EBITDA/Margem EBITDA recall on 12-page release."
+}

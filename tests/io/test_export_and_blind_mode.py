@@ -417,6 +417,301 @@ class TestCvmAndPdfMarkdown:
         assert "Passivo Atuarial / Previdenciário (Bruto CVM" in md
         assert "não aplica escudo fiscal automático" in md
         assert "(`divida.outros_passivos` líquido de IR)" not in md
+        assert "### Alertas de Qualidade de Dados" not in md
+        assert len(md) < 7000
+
+    def _make_sample_bp(
+        self,
+        *,
+        dt_refer: str = "2026-09-30",
+        is_bank_schema: bool = False,
+        provisoes: float = 0.0,
+        passivo_reg: float = 0.0,
+        pl_ctrl: float = 10000.0,
+        vpa: float = 10.0,
+    ) -> BalanceSheetSnapshot:
+        return BalanceSheetSnapshot(
+            dt_refer=dt_refer,
+            dt_fim_exerc=dt_refer,
+            escopo="con",
+            is_bank_schema=is_bank_schema,
+            caixa_e_equivalentes_mi=1200.0,
+            aplicacoes_financeiras_cp_mi=300.0,
+            caixa_total_liquidez_mi=1500.0,
+            divida_cp_ex_ifrs16_mi=200.0,
+            divida_lp_ex_ifrs16_mi=800.0,
+            divida_bruta_ex_ifrs16_mi=1000.0,
+            passivo_arrendamento_ifrs16_cp_mi=20.0,
+            passivo_arrendamento_ifrs16_lp_mi=80.0,
+            passivo_arrendamento_ifrs16_total_mi=100.0,
+            divida_bruta_com_ifrs16_mi=1100.0,
+            divida_liquida_ex_ifrs16_mi=-500.0,
+            divida_liquida_com_ifrs16_mi=-400.0,
+            provisoes_contingencias_cpc25_mi=provisoes,
+            provisoes_fiscais_mi=provisoes * 0.4,
+            provisoes_trabalhistas_civeis_mi=provisoes * 0.6,
+            pct_contingencia_dedutivel_cvm=60.0 if provisoes > 0 else None,
+            passivo_atuarial_previdencia_mi=0.0,
+            passivo_regulatorio_bruto_mi=passivo_reg,
+            ativo_regulatorio_bruto_mi=0.0,
+            passivo_regulatorio_liquido_mi=passivo_reg,
+            patrimonio_liquido_consolidado_mi=pl_ctrl + 200.0,
+            participacao_nao_controladores_mi=200.0,
+            patrimonio_liquido_controlador_mi=pl_ctrl,
+            vpa_controlador_rs=vpa,
+        )
+
+    def _make_sample_pf(
+        self,
+        *,
+        periodo: str = "2025",
+        receita: float = 5000.0,
+        ebit: float = 1500.0,
+        da: float = 200.0,
+        mep: float = 300.0,
+        ll: float = 1100.0,
+        roe: float | None = 18.5,
+        div_pagos: float = 600.0,
+        div_recebidos: float = 120.0,
+        capex: float = 250.0,
+    ) -> PeriodFinancials:
+        return PeriodFinancials(
+            periodo=periodo,
+            escopo="con",
+            receita_liquida_mi=receita,
+            resultado_bruto_mi=receita * 0.4,
+            ebit_mi=ebit,
+            depreciacao_amortizacao_mi=da,
+            ebitda_contabil_aprox_mi=ebit + da,
+            equivalencia_patrimonial_mi=mep,
+            resultado_financeiro_mi=-50.0,
+            despesas_financeiras_dre_mi=-100.0,
+            ebt_mi=ebit - 50.0,
+            ir_csll_mi=-350.0,
+            lucro_liquido_consolidado_mi=ll,
+            lucro_liquido_controlador_mi=ll,
+            roe_contabil_pct=roe,
+            fco_reportado_mi=1200.0,
+            fci_reportado_mi=-250.0,
+            fcf_financiamento_mi=-600.0,
+            juros_pagos_no_fco=True,
+            juros_pagos_fco_mi=80.0,
+            juros_pagos_financiamento_mi=0.0,
+            juros_arrendamento_pagos_mi=10.0,
+            principal_arrendamento_pago_mi=20.0,
+            desembolso_total_arrendamento_mi=30.0,
+            capex_imobilizado_intangivel_mi=capex,
+            dividendos_jcp_pagos_mi=div_pagos,
+            dividendos_jcp_recebidos_mi=div_recebidos,
+            fcff_contabil_com_ifrs16_mi=950.0,
+            fcff_contabil_ex_ifrs16_mi=920.0,
+        )
+
+    def _make_sample_dossier(
+        self,
+        *,
+        ticker: str,
+        bp_itr: BalanceSheetSnapshot | None,
+        bp_dfp: BalanceSheetSnapshot | None,
+        pf_by_year: dict[str, PeriodFinancials],
+        ctrl_ind: IndividualHoldingSnapshot | None = None,
+        acoes_mi: float = 1000.0,
+    ) -> CvmAccountingDossier:
+        cap = (
+            CapitalStructure(
+                dt_refer="2026-09-30",
+                versao=1,
+                escala_acoes_detectada="UNIDADE",
+                acoes_on_total_mi=acoes_mi,
+                acoes_pn_total_mi=0.0,
+                acoes_total_emitidas_mi=acoes_mi,
+                acoes_tesouraria_mi=0.0,
+                acoes_on_ex_tesouraria_mi=acoes_mi,
+                acoes_pn_ex_tesouraria_mi=0.0,
+                acoes_ex_tesouraria_mi=acoes_mi,
+            )
+            if acoes_mi > 0
+            else None
+        )
+        return CvmAccountingDossier(
+            ticker=ticker,
+            cd_cvm="019348",
+            cnpj_cia="00.000.000/0001-00",
+            denom_cia=f"COMPANHIA {ticker}",
+            ano_base_dfp=2025,
+            ano_itr=2026,
+            trimestre_itr=3,
+            capital_social=cap,
+            balanco_itr_recente=bp_itr,
+            balanco_dfp_anual=bp_dfp,
+            controladora_individual=ctrl_ind,
+            historico_anual=pf_by_year,
+            resumo_series_dcf=DCFHistoricalSummary(
+                anos=[2024, 2025],
+                historico_fcff_com_ifrs16_mi=[900.0, 950.0],
+                cagr_fcff_com_ifrs16_pct=5.56,
+                historico_fcff_ex_ifrs16_mi=[880.0, 920.0],
+                cagr_fcff_ex_ifrs16_pct=4.55,
+            ),
+        )
+
+    def test_format_cvm_markdown_gordon_ddm_omits_dcf_and_leases(self):
+        bp_itr = self._make_sample_bp(dt_refer="2026-09-30", is_bank_schema=True, provisoes=150.0, pl_ctrl=12000.0, vpa=12.0)
+        bp_dfp = self._make_sample_bp(dt_refer="2025-12-31", is_bank_schema=True, provisoes=120.0, pl_ctrl=10500.0, vpa=10.5)
+        pf_2025 = self._make_sample_pf(periodo="2025")
+        dossier = self._make_sample_dossier(ticker="ITUB4", bp_itr=bp_itr, bp_dfp=bp_dfp, pf_by_year={"2025": pf_2025})
+
+        md = format_cvm_markdown(dossier)
+        assert "Data-Base Mais Recente" in md
+        assert "Caixa e Liquidez Imediata" in md
+        assert "Provisões CPC 25" in md
+        assert "Patrimônio Líquido Controlador" in md
+        assert "VPA Controlador (`vpa`)" in md
+        assert "Ref. DFP 2025-12-31" in md
+        assert "Dív. Líq. Ex-IFRS16" not in md
+
+        for forbidden in [
+            "DÍVIDA LÍQUIDA EX-IFRS 16",
+            "DÍVIDA LÍQUIDA COM IFRS 16",
+            "Dívida Bruta Financeira",
+            "Passivo de Arrendamento (IFRS 16)",
+            "FCFF Contábil",
+            "CapEx Caixa",
+            "VETORES HISTÓRICOS PRONTOS PARA O JSON SPEC",
+        ]:
+            assert forbidden not in md
+
+        for required_row in [
+            "Receita Líquida (`3.01`)",
+            "Equivalência Patrimonial",
+            "EBIT (`3.05`)",
+            "Resultado Financeiro Líquido",
+            "Lucro Líquido Controlador",
+            "ROE Contábil",
+            "Dividendos e JCP Pagos",
+            "Dividendos e JCP Recebidos",
+        ]:
+            assert required_row in md
+
+        assert "### Alertas de Qualidade de Dados" not in md
+        assert len(md) < 7000
+
+        # Quando Provisões CPC 25 == 0, linha deve ser omitida
+        bp_no_prov = self._make_sample_bp(dt_refer="2026-09-30", is_bank_schema=True, provisoes=0.0, pl_ctrl=12000.0, vpa=12.0)
+        md_no_prov = format_cvm_markdown(
+            self._make_sample_dossier(ticker="ITUB4", bp_itr=bp_no_prov, bp_dfp=bp_dfp, pf_by_year={"2025": pf_2025})
+        )
+        assert "Provisões CPC 25" not in md_no_prov
+
+    def test_format_cvm_markdown_sotp_holding_elevates_individual_and_omits_fcff(self):
+        bp_itr = self._make_sample_bp(dt_refer="2026-09-30", pl_ctrl=90000.0, vpa=9.0)
+        bp_dfp = self._make_sample_bp(dt_refer="2025-12-31", pl_ctrl=85000.0, vpa=8.5)
+        pf_2025 = self._make_sample_pf(periodo="2025", mep=15000.0)
+        ctrl = IndividualHoldingSnapshot(
+            dt_refer="2026-09-30",
+            caixa_total_liquidez_mi=2178.0,
+            divida_bruta_ex_ifrs16_mi=3079.0,
+            divida_liquida_ex_ifrs16_mi=901.0,
+            despesas_gerais_adm_anual_dfp_mi=185.0,
+            dividendos_jcp_recebidos_anual_dfp_mi=18655.0,
+        )
+        dossier = self._make_sample_dossier(
+            ticker="ITSA4",
+            bp_itr=bp_itr,
+            bp_dfp=bp_dfp,
+            pf_by_year={"2025": pf_2025},
+            ctrl_ind=ctrl,
+        )
+
+        md = format_cvm_markdown(dossier)
+        assert "Visão Controladora Individual (Para SOTP Holdings)" in md
+        assert "divida_liquida_holding" in md
+        assert "despesas_adm_holding" in md
+        assert "dividendos_jcp_recebidos_anual_dfp_mi" in md
+        assert md.index("Visão Controladora Individual (Para SOTP Holdings)") < md.index("Patrimônio Líquido Controlador")
+        assert md.index("Patrimônio Líquido Controlador") < md.index("VPA Controlador (`vpa`)")
+
+        assert "Equivalência Patrimonial" in md
+        assert "Lucro Líquido Controlador" in md
+        assert "FCFF Contábil" not in md
+        assert "DÍVIDA LÍQUIDA EX-IFRS 16" not in md
+        assert "VETORES HISTÓRICOS PRONTOS PARA O JSON SPEC" not in md
+        assert "### Alertas de Qualidade de Dados" not in md
+        assert len(md) < 7000
+
+    def test_format_cvm_markdown_saude_ans_omits_ifrs16_and_fcff_vectors(self):
+        bp_itr = self._make_sample_bp(dt_refer="2026-09-30", provisoes=40.0, passivo_reg=250.0, pl_ctrl=3000.0, vpa=3.0)
+        bp_dfp = self._make_sample_bp(dt_refer="2025-12-31", provisoes=35.0, passivo_reg=220.0, pl_ctrl=2700.0, vpa=2.7)
+        pf_2025 = self._make_sample_pf(periodo="2025", receita=8000.0, ll=450.0)
+        dossier = self._make_sample_dossier(ticker="SAUD3", bp_itr=bp_itr, bp_dfp=bp_dfp, pf_by_year={"2025": pf_2025})
+
+        md = format_cvm_markdown(dossier)
+        assert "Caixa e Liquidez Imediata" in md
+        assert "Provisões CPC 25" in md
+        assert "Passivo Regulatório / Setorial Líquido" in md
+        assert "Patrimônio Líquido Controlador" in md
+        assert "VPA Controlador (`vpa`)" in md
+        assert "Resultado Bruto (`3.03`)" in md
+        assert "Dividendos e JCP Pagos" in md
+        assert "Passivo de Arrendamento (IFRS 16)" not in md
+        assert "FCFF Contábil" not in md
+        assert "VETORES HISTÓRICOS PRONTOS PARA O JSON SPEC" not in md
+        assert "### Alertas de Qualidade de Dados" not in md
+        assert len(md) < 7000
+
+    def test_format_cvm_markdown_data_quality_alerts_triggered_on_anomalies(self):
+        # 1) DCF com D&A negativo, salto >100% de PL e receita zerada
+        bp_itr = self._make_sample_bp(dt_refer="2026-09-30", pl_ctrl=25000.0, vpa=25.0)
+        bp_dfp = self._make_sample_bp(dt_refer="2025-12-31", pl_ctrl=10000.0, vpa=10.0)
+        pf_2024 = self._make_sample_pf(periodo="2024", da=-120.0, ll=1000.0, roe=10.0)
+        pf_2025 = self._make_sample_pf(periodo="2025", receita=0.0, da=300.0, ll=2500.0, roe=10.0, capex=0.0)
+        dcf_anomaly = self._make_sample_dossier(
+            ticker="CPFE3",
+            bp_itr=bp_itr,
+            bp_dfp=bp_dfp,
+            pf_by_year={"2024": pf_2024, "2025": pf_2025},
+        )
+        md_dcf = format_cvm_markdown(dcf_anomaly)
+        assert "### Alertas de Qualidade de Dados" in md_dcf
+        assert "Depreciação & Amortização negativa" in md_dcf
+        assert "Variação estrutural relevante de PL Controlador" in md_dcf
+        assert "Receita Líquida zerada" in md_dcf
+        assert "CapEx Caixa zerado" in md_dcf
+        assert len(md_dcf) < 7000
+
+        # 2) Gordon/DDM com receita/MEP zerados, dividendos zerados e ROE None
+        pf_bank_bad = self._make_sample_pf(
+            periodo="2025", receita=0.0, mep=0.0, ll=500.0, roe=None, div_pagos=0.0
+        )
+        ddm_anomaly = self._make_sample_dossier(
+            ticker="BBSE3",
+            bp_itr=bp_dfp,
+            bp_dfp=bp_dfp,
+            pf_by_year={"2025": pf_bank_bad},
+        )
+        md_ddm = format_cvm_markdown(ddm_anomaly)
+        assert "### Alertas de Qualidade de Dados" in md_ddm
+        assert "ROE Contábil indisponível (`None`)" in md_ddm
+        assert "Receita Líquida e Equivalência Patrimonial zeradas" in md_ddm
+        assert "Dividendos e JCP Pagos zerados" in md_ddm
+        assert len(md_ddm) < 7000
+
+        # 3) SOTP Holding sem controladora individual, sem capital social e MEP zerada
+        pf_hold_bad = self._make_sample_pf(periodo="2025", mep=0.0, ll=200.0, roe=5.0)
+        hold_anomaly = self._make_sample_dossier(
+            ticker="ITSA4",
+            bp_itr=bp_dfp,
+            bp_dfp=bp_dfp,
+            pf_by_year={"2025": pf_hold_bad},
+            ctrl_ind=None,
+            acoes_mi=0.0,
+        )
+        md_hold = format_cvm_markdown(hold_anomaly)
+        assert "### Alertas de Qualidade de Dados" in md_hold
+        assert "Capital Social ausente ou total de ações ex-tesouraria <= 0" in md_hold
+        assert "Visão Controladora Individual ausente" in md_hold
+        assert "Equivalência Patrimonial zerada" in md_hold
+        assert len(md_hold) < 7000
 
     def test_format_pdf_slices_markdown_empty_and_populated(self):
         empty = PdfDossier(ticker="SAPR4", reports_dir="reports", matched_pdfs_count=0, documents=[])

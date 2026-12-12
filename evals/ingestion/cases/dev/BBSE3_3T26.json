@@ -1,0 +1,71 @@
+{
+  "ticker": "BBSE3",
+  "split": "dev",
+  "modelo_esperado": "gordon_ddm",
+  "ano_dfp": 2025,
+  "ano_itr": 2026,
+  "trimestre_itr": 3,
+  "reference_year": 2026,
+  "cvm_assertions": [
+    {
+      "path": "capital_social.acoes_ex_tesouraria_mi",
+      "expected": 1941.2485,
+      "rel_tol": 0.005
+    },
+    {
+      "path": "balanco_itr_recente.vpa_controlador_rs",
+      "expected": 6.9433,
+      "rel_tol": 0.005
+    },
+    {
+      "path": "historico_anual.2025.lucro_liquido_controlador_mi",
+      "expected": 9017.33,
+      "rel_tol": 0.005
+    },
+    {
+      "path": "historico_anual.2025.roe_contabil_pct",
+      "expected": 86.84,
+      "abs_tol": 0.1
+    }
+  ],
+  "cvm_invariants": [
+    {
+      "name": "2025_equivalencia_patrimonial_nonzero",
+      "path": "historico_anual.2025.equivalencia_patrimonial_mi",
+      "op": "gt",
+      "value": 0,
+      "note": "Insurance holding earns MEP from Brasilseg/Brasilprev/Brasilcap; currently 0.0"
+    },
+    {
+      "name": "2024_roe_available",
+      "path": "historico_anual.2024.roe_contabil_pct",
+      "op": "not_none"
+    },
+    {
+      "name": "holding_ga_nonzero",
+      "path": "controladora_individual.despesas_gerais_adm_anual_dfp_mi",
+      "op": "gt",
+      "value": 0,
+      "note": "BBSE3 IND G&A currently parses as 0.00"
+    }
+  ],
+  "pdf_assertions": {
+    "expect_pdf_found": true,
+    "max_matched_pdfs": 1,
+    "required_facts": [
+      { "name": "Sinistralidade", "pattern": "sinistralidade", "required": true },
+      { "name": "Indice Combinado", "pattern": "[íi]ndice\\s+combinado|combinado", "required": true },
+      { "name": "Dividendos", "pattern": "dividendos", "required": true },
+      { "name": "Premios", "pattern": "pr[êe]mios", "required": true },
+      { "name": "Brasilseg / Brasilprev", "pattern": "brasilseg|brasilprev", "required": true }
+    ],
+    "max_pdf_chars": 35000,
+    "max_truncated_slices": 0
+  },
+  "markdown_assertions": {
+    "must_contain": ["VPA Controlador", "Lucro Líquido Controlador", "ROE Contábil"],
+    "must_not_contain": ["FCFF Contábil"],
+    "max_cvm_chars": 7000
+  },
+  "notes": "Asset-light state insurer holding (Gordon/DDM). Tests CVM MEP/G&A extraction and PDF alias disambiguation vs CXSE3."
+}

@@ -1,0 +1,70 @@
+{
+  "ticker": "TIMS3",
+  "split": "dev",
+  "modelo_esperado": "dcf_fcff",
+  "ano_dfp": 2025,
+  "ano_itr": 2026,
+  "trimestre_itr": 3,
+  "reference_year": 2026,
+  "cvm_assertions": [
+    {
+      "path": "capital_social.acoes_ex_tesouraria_mi",
+      "expected": 2376.7747,
+      "rel_tol": 0.005
+    },
+    {
+      "path": "balanco_itr_recente.divida_liquida_ex_ifrs16_mi",
+      "expected": -3204.54,
+      "abs_tol": 50.0,
+      "note": "Raw CVM ex-IFRS16 loans minus cash (-3,204.54M, matching TIMS3_valuation.json); current parser adds liability derivatives (+74.29M) without netting asset derivatives (~323M) yielding -3,130.25M; Release p.11 reports -3,453M net of derivatives"
+    },
+    {
+      "path": "balanco_itr_recente.passivo_arrendamento_ifrs16_total_mi",
+      "expected": 13777.81,
+      "rel_tol": 0.005
+    },
+    {
+      "path": "balanco_itr_recente.provisoes_contingencias_cpc25_mi",
+      "expected": 1483.19,
+      "rel_tol": 0.005
+    },
+    {
+      "path": "historico_anual.2025.fcff_contabil_ex_ifrs16_mi",
+      "expected": 5688.79,
+      "rel_tol": 0.005
+    }
+  ],
+  "cvm_invariants": [
+    {
+      "name": "ifrs16_lease_positive",
+      "path": "balanco_itr_recente.passivo_arrendamento_ifrs16_total_mi",
+      "op": "gt",
+      "value": 0
+    },
+    {
+      "name": "2024_roe_available",
+      "path": "historico_anual.2024.roe_contabil_pct",
+      "op": "not_none"
+    }
+  ],
+  "pdf_assertions": {
+    "expect_pdf_found": true,
+    "max_matched_pdfs": 1,
+    "required_facts": [
+      { "name": "FCOL", "pattern": "\\bfcol\\b|fluxo de caixa operacional livre", "required": true },
+      { "name": "Fistel / TFF", "pattern": "fistel|\\btff\\b", "required": true },
+      { "name": "5G", "pattern": "\\b5g\\b", "required": true },
+      { "name": "ARPU", "pattern": "\\barpu\\b", "required": true },
+      { "name": "Guidance", "pattern": "guidance", "required": true },
+      { "name": "CapEx", "pattern": "\\bcapex\\b", "required": true }
+    ],
+    "max_pdf_chars": 35000,
+    "max_truncated_slices": 0
+  },
+  "markdown_assertions": {
+    "must_contain": ["DÍVIDA LÍQUIDA EX-IFRS 16", "Passivo de Arrendamento (IFRS 16)"],
+    "must_not_contain": [],
+    "max_cvm_chars": 7000
+  },
+  "notes": "Telecom DCF with IFRS 16 lease purge. Verified against TIMS3_valuation.json. DFP 2025 con CSV is all zeros for 024929, so 2025 FCFF and 2024 ROE rely on ind statements."
+}

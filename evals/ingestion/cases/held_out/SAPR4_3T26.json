@@ -1,0 +1,68 @@
+{
+  "ticker": "SAPR4",
+  "split": "held_out",
+  "modelo_esperado": "dcf_fcff",
+  "ano_dfp": 2025,
+  "ano_itr": 2026,
+  "trimestre_itr": 3,
+  "reference_year": 2026,
+  "cvm_assertions": [
+    {
+      "path": "capital_social.acoes_ex_tesouraria_mi",
+      "expected": 1511.2055,
+      "rel_tol": 0.005
+    },
+    {
+      "path": "balanco_itr_recente.divida_liquida_ex_ifrs16_mi",
+      "expected": 1885.45,
+      "rel_tol": 0.005
+    },
+    {
+      "path": "balanco_itr_recente.provisoes_contingencias_cpc25_mi",
+      "expected": 851.05,
+      "rel_tol": 0.005,
+      "note": "Sum of current 2.01.06.02.05 (237.684M) + non-current 2.02.04.02.05 (613.366M) in ITR 3T26 BPP_ind"
+    },
+    {
+      "path": "balanco_itr_recente.passivo_atuarial_previdencia_mi",
+      "expected": 1186.09,
+      "rel_tol": 0.005
+    },
+    {
+      "path": "balanco_itr_recente.passivo_regulatorio_liquido_mi",
+      "expected": 4503.32,
+      "rel_tol": 0.005
+    },
+    {
+      "path": "historico_anual.2025.receita_liquida_mi",
+      "expected": 7205.73,
+      "rel_tol": 0.005
+    }
+  ],
+  "cvm_invariants": [
+    {
+      "name": "2024_roe_available",
+      "path": "historico_anual.2024.roe_contabil_pct",
+      "op": "not_none"
+    }
+  ],
+  "pdf_assertions": {
+    "expect_pdf_found": true,
+    "max_matched_pdfs": 1,
+    "required_facts": [
+      { "name": "RAB / Base de Remuneracao", "pattern": "\\brab\\b|base\\s+de\\s+remunera", "required": true },
+      { "name": "EBITDA", "pattern": "ebitda", "required": true },
+      { "name": "Investimentos", "pattern": "investimentos", "required": true },
+      { "name": "Divida Liquida", "pattern": "d[íi]vida\\s+l[íi]quida", "required": true },
+      { "name": "Agepar / Tarifa", "pattern": "agepar|tarif", "required": true }
+    ],
+    "max_pdf_chars": 35000,
+    "max_truncated_slices": 0
+  },
+  "markdown_assertions": {
+    "must_contain": ["DÍVIDA LÍQUIDA", "Passivo Atuarial", "Passivo Regulatório"],
+    "must_not_contain": [],
+    "max_cvm_chars": 7000
+  },
+  "notes": "State sanitation concession (DCF FCFF). Tests IND scope fallback, actuarial/regulatory liabilities, and RAB release slicing."
+}
