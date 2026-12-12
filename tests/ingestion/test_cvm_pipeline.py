@@ -197,3 +197,84 @@ class TestCvmPipelineIntegration:
             fetch_cvm_accounting_data(
                 "XXXX3", ano_dfp=2025, ano_itr=2026, cache_dir=tmp_path
             )
+
+    def test_historical_roe_populated_for_t_t1_t2_and_insurance_ga_and_rp_gating(self, tmp_path: Path):
+        hdr = (
+            "CNPJ_CIA;DT_REFER;VERSAO;DENOM_CIA;CD_CVM;GRUPO_DFP;MOEDA;ESCALA_MOEDA;"
+            "ORDEM_EXERC;DT_INI_EXERC;DT_FIM_EXERC;CD_CONTA;DS_CONTA;VL_CONTA;ST_CONTA_FIXA\n"
+        )
+        cap_hdr = (
+            "CNPJ_CIA;DT_REFER;VERSAO;QT_ACAO_ORDIN_CAP_INTEGR;QT_ACAO_PREF_CAP_INTEGR;"
+            "QT_ACAO_TOTAL_CAP_INTEGR;QT_ACAO_ORDIN_TESOURO;QT_ACAO_PREF_TESOURO;QT_ACAO_TOTAL_TESOURO\n"
+        )
+
+        def write_dfp(year: int, pl_curr: float, pl_prev: float, ll_curr: float, ll_prev: float) -> None:
+            dt_ref = f"{year}-12-31"
+            dt_prev = f"{year - 1}-12-31"
+            with zipfile.ZipFile(tmp_path / f"dfp_cia_aberta_{year}.zip", "w") as zf:
+                zf.writestr(
+                    f"dfp_cia_aberta_{year}.csv",
+                    (
+                        "CNPJ_CIA;DT_REFER;VERSAO;DENOM_CIA;CD_CVM\n"
+                        f"17.344.597/0001-94;{dt_ref};1;BB SEGURIDADE PARTICIPAÇÕES S.A.;022918\n"
+                    ).encode("latin-1"),
+                )
+                zf.writestr(
+                    f"dfp_cia_aberta_composicao_capital_{year}.csv",
+                    (cap_hdr + f"17.344.597/0001-94;{dt_ref};1;2000000000;0;2000000000;0;0;0\n").encode("latin-1"),
+                )
+                for fn in ("BPA_con", "BPP_con", "DRE_con", "DFC_MI_con"):
+                    zf.writestr(f"dfp_cia_aberta_{fn}_{year}.csv", hdr.encode("latin-1"))
+                zf.writestr(
+                    f"dfp_cia_aberta_BPA_ind_{year}.csv",
+                    (
+                        hdr
+                        + f"17.344.597/0001-94;{dt_ref};1;BBSE;022918;BPA;REAL;MIL;ÚLTIMO;;{dt_ref};1.01.01;Caixa e Equivalentes de Caixa;500000;S\n"
+                    ).encode("latin-1"),
+                )
+                zf.writestr(
+                    f"dfp_cia_aberta_BPP_ind_{year}.csv",
+                    (
+                        hdr
+                        + f"17.344.597/0001-94;{dt_ref};1;BBSE;022918;BPP;REAL;MIL;ÚLTIMO;;{dt_ref};2.01.04;Empréstimos e Financiamentos;100000;S\n"
+                        + f"17.344.597/0001-94;{dt_ref};1;BBSE;022918;BPP;REAL;MIL;ÚLTIMO;;{dt_ref};2.01.05.01;Passivos com Partes Relacionadas;80000;S\n"
+                        + f"17.344.597/0001-94;{dt_ref};1;BBSE;022918;BPP;REAL;MIL;ÚLTIMO;;{dt_ref};2.03;Patrimônio Líquido;{pl_curr};S\n"
+                        + f"17.344.597/0001-94;{dt_ref};1;BBSE;022918;BPP;REAL;MIL;PENÚLTIMO;;{dt_prev};2.03;Patrimônio Líquido;{pl_prev};S\n"
+                    ).encode("latin-1"),
+                )
+                zf.writestr(
+                    f"dfp_cia_aberta_DRE_ind_{year}.csv",
+                    (
+                        hdr
+                        + f"17.344.597/0001-94;{dt_ref};1;BBSE;022918;DRE;REAL;MIL;ÚLTIMO;{year}-01-01;{dt_ref};3.04;Despesas Administrativas;-21680;S\n"
+                        + f"17.344.597/0001-94;{dt_ref};1;BBSE;022918;DRE;REAL;MIL;ÚLTIMO;{year}-01-01;{dt_ref};3.04.02;Despesas com Serviços de Terceiros;0;S\n"
+                        + f"17.344.597/0001-94;{dt_ref};1;BBSE;022918;DRE;REAL;MIL;ÚLTIMO;{year}-01-01;{dt_ref};3.06;Resultado de Equivalência Patrimonial;5340918;S\n"
+                        + f"17.344.597/0001-94;{dt_ref};1;BBSE;022918;DRE;REAL;MIL;ÚLTIMO;{year}-01-01;{dt_ref};3.06.02;Despesas de Equivalência Patrimonial;0;S\n"
+                        + f"17.344.597/0001-94;{dt_ref};1;BBSE;022918;DRE;REAL;MIL;ÚLTIMO;{year}-01-01;{dt_ref};3.13;Lucro/Prejuízo Consolidado do Período;{ll_curr};S\n"
+                        + f"17.344.597/0001-94;{dt_ref};1;BBSE;022918;DRE;REAL;MIL;PENÚLTIMO;{year-1}-01-01;{dt_prev};3.13;Lucro/Prejuízo Consolidado do Período;{ll_prev};S\n"
+                    ).encode("latin-1"),
+                )
+                zf.writestr(
+                    f"dfp_cia_aberta_DFC_MI_ind_{year}.csv",
+                    (
+                        hdr
+                        + f"17.344.597/0001-94;{dt_ref};1;BBSE;022918;DFC;REAL;MIL;ÚLTIMO;{year}-01-01;{dt_ref};6.01;Caixa Líquido Atividades Operacionais;400000;S\n"
+                        + f"17.344.597/0001-94;{dt_ref};1;BBSE;022918;DFC;REAL;MIL;PENÚLTIMO;{year-1}-01-01;{dt_prev};6.01;Caixa Líquido Atividades Operacionais;350000;S\n"
+                    ).encode("latin-1"),
+                )
+
+        write_dfp(2025, pl_curr=10_000_000, pl_prev=8_000_000, ll_curr=2_500_000, ll_prev=1_600_000)
+        write_dfp(2024, pl_curr=8_000_000, pl_prev=5_000_000, ll_curr=1_600_000, ll_prev=1_000_000)
+
+        dossier = fetch_cvm_accounting_data(
+            "BBSE3", ano_dfp=2025, ano_itr=2026, cache_dir=tmp_path, reference_year=2026
+        )
+        assert dossier.historico_anual["2025"].roe_contabil_pct == 25.0
+        assert dossier.historico_anual["2024"].roe_contabil_pct == 20.0
+        assert dossier.historico_anual["2023"].roe_contabil_pct == 20.0
+        assert dossier.historico_anual["2025"].equivalencia_patrimonial_mi == 5340.92
+        assert dossier.controladora_individual is not None
+        assert dossier.controladora_individual.despesas_gerais_adm_anual_dfp_mi == 21.68
+        # DFC não possui mútuos -> 2.01.05.01 genérico (80M) excluído da dívida bruta
+        assert dossier.balanco_dfp_anual is not None
+        assert dossier.balanco_dfp_anual.divida_bruta_ex_ifrs16_mi == 100.0

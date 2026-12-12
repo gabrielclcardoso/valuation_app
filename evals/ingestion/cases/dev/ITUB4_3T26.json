@@ -1,0 +1,70 @@
+{
+  "ticker": "ITUB4",
+  "split": "dev",
+  "modelo_esperado": "gordon_ddm",
+  "ano_dfp": 2025,
+  "ano_itr": 2026,
+  "trimestre_itr": 3,
+  "reference_year": 2026,
+  "cvm_assertions": [
+    {
+      "path": "capital_social.acoes_ex_tesouraria_mi",
+      "expected": 11022.026,
+      "rel_tol": 0.005,
+      "note": "Verified in ITUB4_valuation.json"
+    },
+    {
+      "path": "balanco_itr_recente.vpa_controlador_rs",
+      "expected": 20.8011,
+      "rel_tol": 0.005
+    },
+    {
+      "path": "balanco_itr_recente.patrimonio_liquido_controlador_mi",
+      "expected": 229270.0,
+      "rel_tol": 0.005
+    },
+    {
+      "path": "historico_anual.2025.lucro_liquido_controlador_mi",
+      "expected": 44857.0,
+      "rel_tol": 0.005
+    },
+    {
+      "path": "historico_anual.2025.roe_contabil_pct",
+      "expected": 21.93,
+      "abs_tol": 0.1
+    }
+  ],
+  "cvm_invariants": [
+    {
+      "name": "bank_schema_detected",
+      "path": "balanco_itr_recente.is_bank_schema",
+      "op": "eq",
+      "value": true
+    },
+    {
+      "name": "2024_roe_available",
+      "path": "historico_anual.2024.roe_contabil_pct",
+      "op": "not_none"
+    }
+  ],
+  "pdf_assertions": {
+    "expect_pdf_found": true,
+    "max_matched_pdfs": 1,
+    "required_facts": [
+      { "name": "ROE 9M26 24.1%", "pattern": "24,1%", "required": true },
+      { "name": "CET1 12.7%", "pattern": "12,7%", "required": true },
+      { "name": "Basileia 15.4%", "pattern": "15,4%", "required": true },
+      { "name": "NPL / Inadimplencia", "pattern": "\\bnpl\\b|inadimpl", "required": true },
+      { "name": "Indice de Cobertura", "pattern": "cobertura", "required": true },
+      { "name": "ROE", "pattern": "\\broe\\b|\\broae\\b", "required": true }
+    ],
+    "max_pdf_chars": 35000,
+    "max_truncated_slices": 0
+  },
+  "markdown_assertions": {
+    "must_contain": ["VPA Controlador", "Lucro Líquido Controlador", "ROE Contábil"],
+    "must_not_contain": ["FCFF Contábil", "DÍVIDA LÍQUIDA EX-IFRS 16"],
+    "max_cvm_chars": 7000
+  },
+  "notes": "Private commercial bank (Gordon/DDM). Verified against ITUB4_valuation.json."
+}

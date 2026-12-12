@@ -1,0 +1,80 @@
+{
+  "ticker": "CPFE3",
+  "split": "dev",
+  "modelo_esperado": "dcf_fcff",
+  "ano_dfp": 2025,
+  "ano_itr": 2026,
+  "trimestre_itr": 3,
+  "reference_year": 2026,
+  "cvm_assertions": [
+    {
+      "path": "capital_social.acoes_ex_tesouraria_mi",
+      "expected": 1152.2544,
+      "rel_tol": 0.005,
+      "note": "Verified in CPFE3_valuation.json and CVM ITR 3T26"
+    },
+    {
+      "path": "balanco_itr_recente.divida_liquida_ex_ifrs16_mi",
+      "expected": 33404.8,
+      "rel_tol": 0.005,
+      "note": "Reconciled with CPFE3_valuation.json"
+    },
+    {
+      "path": "balanco_itr_recente.provisoes_contingencias_cpc25_mi",
+      "expected": 1697.35,
+      "rel_tol": 0.005
+    },
+    {
+      "path": "balanco_itr_recente.passivo_atuarial_previdencia_mi",
+      "expected": 500.29,
+      "rel_tol": 0.005
+    },
+    {
+      "path": "balanco_itr_recente.passivo_regulatorio_liquido_mi",
+      "expected": 549.43,
+      "rel_tol": 0.005
+    },
+    {
+      "path": "historico_anual.2025.receita_liquida_mi",
+      "expected": 44367.78,
+      "rel_tol": 0.005
+    },
+    {
+      "path": "historico_anual.2025.fcff_contabil_com_ifrs16_mi",
+      "expected": 3184.4,
+      "rel_tol": 0.005
+    }
+  ],
+  "cvm_invariants": [
+    {
+      "name": "2024_roe_available",
+      "path": "historico_anual.2024.roe_contabil_pct",
+      "op": "not_none",
+      "note": "Historical ROE should be computed using DFP 2024 equity"
+    },
+    {
+      "name": "2025_roe_available",
+      "path": "historico_anual.2025.roe_contabil_pct",
+      "op": "not_none"
+    }
+  ],
+  "pdf_assertions": {
+    "expect_pdf_found": true,
+    "max_matched_pdfs": 1,
+    "required_facts": [
+      { "name": "SGEL mutuos", "pattern": "sgel|m[úu]tuo", "required": true },
+      { "name": "Derivativos", "pattern": "derivativo", "required": true },
+      { "name": "EBITDA", "pattern": "ebitda", "required": true },
+      { "name": "CapEx", "pattern": "\\bcapex\\b|investimentos", "required": true },
+      { "name": "Divida Liquida", "pattern": "d[íi]vida\\s+l[íi]quida", "required": true }
+    ],
+    "max_pdf_chars": 35000,
+    "max_truncated_slices": 0
+  },
+  "markdown_assertions": {
+    "must_contain": ["DÍVIDA LÍQUIDA", "Provisões Fiscais", "Passivo Regulatório"],
+    "must_not_contain": [],
+    "max_cvm_chars": 7000
+  },
+  "notes": "Private electric utility (concession DCF). Verified against CPFE3_valuation.json."
+}

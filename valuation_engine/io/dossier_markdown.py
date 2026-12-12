@@ -3,8 +3,15 @@
 import json
 from pathlib import Path
 
-from valuation_engine.schemas.common import GuardrailReport
-from valuation_engine.schemas.ingestion import CvmAccountingDossier, PdfDossier
+from valuation_engine.routing.router import route_company
+from valuation_engine.schemas.common import GuardrailReport, ModelType
+from valuation_engine.schemas.ingestion import (
+    BalanceSheetSnapshot,
+    CvmAccountingDossier,
+    IndividualHoldingSnapshot,
+    PdfDossier,
+    PeriodFinancials,
+)
 from valuation_engine.schemas.outputs import (
     DCFDetails,
     FinancialsDetails,
@@ -215,8 +222,331 @@ def format_validation_report(report: ValidationOnlyResult) -> str:
     return "\n".join(lines)
 
 
+_DCF_METRICS: list[tuple[str, str]] = [
+    ("Receita Líquida (`3.01`)", "receita_liquida_mi"),
+    ("EBIT (`3.05`)", "ebit_mi"),
+    ("Depreciação & Amortização (`DFC`)", "depreciacao_amortizacao_mi"),
+    ("EBITDA Contábil Aprox. (`EBIT + D&A`)", "ebitda_contabil_aprox_mi"),
+    ("Equivalência Patrimonial", "equivalencia_patrimonial_mi"),
+    ("Resultado Financeiro Líquido", "resultado_financeiro_mi"),
+    ("Lucro Líquido Controlador", "lucro_liquido_controlador_mi"),
+    ("ROE Contábil (`LL / PL Controlador` %)", "roe_contabil_pct"),
+    ("Fluxo de Caixa Operacional (`FCO 6.01`)", "fco_reportado_mi"),
+    ("Juros Pagos no FCO (`6.01`)", "juros_pagos_fco_mi"),
+    ("Juros Pagos no Financiamento (`6.03`)", "juros_pagos_financiamento_mi"),
+    ("Juros de Arrendamento Pagos (IFRS 16)", "juros_arrendamento_pagos_mi"),
+    ("Principal de Arrendamento Pago (IFRS 16)", "principal_arrendamento_pago_mi"),
+    ("CapEx Caixa (`Imob + Intang + Contratual`)", "capex_imobilizado_intangivel_mi"),
+    ("Dividendos e JCP Pagos (`6.03`)", "dividendos_jcp_pagos_mi"),
+    ("Dividendos e JCP Recebidos", "dividendos_jcp_recebidos_mi"),
+    ("**FCFF Contábil (Com IFRS 16 na Dívida)**", "fcff_contabil_com_ifrs16_mi"),
+    ("**FCFF Contábil (Ex-IFRS 16 / Lease Deduzido)**", "fcff_contabil_ex_ifrs16_mi"),
+]
+
+_EARNINGS_DIVIDEND_METRICS: list[tuple[str, str]] = [
+    ("Receita Líquida (`3.01`)", "receita_liquida_mi"),
+    ("Equivalência Patrimonial", "equivalencia_patrimonial_mi"),
+    ("EBIT (`3.05`)", "ebit_mi"),
+    ("Resultado Financeiro Líquido", "resultado_financeiro_mi"),
+    ("Lucro Líquido Controlador", "lucro_liquido_controlador_mi"),
+    ("ROE Contábil (`LL / PL Controlador` %)", "roe_contabil_pct"),
+    ("Dividendos e JCP Pagos (`6.03`)", "dividendos_jcp_pagos_mi"),
+    ("Dividendos e JCP Recebidos", "dividendos_jcp_recebidos_mi"),
+]
+
+_SAUDE_METRICS: list[tuple[str, str]] = [
+    ("Receita Líquida (`3.01`)", "receita_liquida_mi"),
+    ("Resultado Bruto (`3.03`)", "resultado_bruto_mi"),
+    ("EBIT (`3.05`)", "ebit_mi"),
+    ("Resultado Financeiro Líquido", "resultado_financeiro_mi"),
+    ("Lucro Líquido Controlador", "lucro_liquido_controlador_mi"),
+    ("ROE Contábil (`LL / PL Controlador` %)", "roe_contabil_pct"),
+    ("Dividendos e JCP Pagos (`6.03`)", "dividendos_jcp_pagos_mi"),
+    ("Dividendos e JCP Recebidos", "dividendos_jcp_recebidos_mi"),
+]
+
+_METRICS_BY_MODEL: dict[ModelType, list[tuple[str, str]]] = {
+    "dcf_fcff": _DCF_METRICS,
+    "gordon_ddm": _EARNINGS_DIVIDEND_METRICS,
+    "sotp_holding": _EARNINGS_DIVIDEND_METRICS,
+    "saude_ans": _SAUDE_METRICS,
+}
+
+
+def _format_pct_ded_suffix(
+    bp_active: BalanceSheetSnapshot,
+    bp_dfp: BalanceSheetSnapshot | None,
+    include_divida_hint: bool,
+) -> str:
+    """Formata o detalhamento de dedutibilidade das provisões CPC 25."""
+    pct_ded = bp_active.pct_contingencia_dedutivel_cvm
+    if pct_ded is None and bp_dfp is not None:
+        pct_ded = bp_dfp.pct_contingencia_dedutivel_cvm
+    if pct_ded is None:
+        return ""
+    trab_civel = (
+        bp_active.provisoes_trabalhistas_civeis_mi
+        if bp_active.provisoes_trabalhistas_civeis_mi
+        else (bp_dfp.provisoes_trabalhistas_civeis_mi if bp_dfp is not None else 0.0)
+    )
+    fiscal = (
+        bp_active.provisoes_fiscais_mi
+        if bp_active.provisoes_fiscais_mi
+        else (bp_dfp.provisoes_fiscais_mi if bp_dfp is not None else 0.0)
+    )
+    hint = f" | **Sugestão `divida.pct_contingencia_dedutivel`: `{pct_ded:.2f}%`**" if include_divida_hint else ""
+    return f"{hint} (Trab/Cível: `R$ {trab_civel:,.2f} Mi` vs Fiscal: `R$ {fiscal:,.2f} Mi`)"
+
+
+def _format_holding_individual_line(ctrl_ind: IndividualHoldingSnapshot) -> str:
+    """Formata os indicadores da controladora individual para avaliação SOTP."""
+    return (
+        "- **Visão Controladora Individual (Para SOTP Holdings)**: "
+        f"Dívida Líquida Holding (`divida_liquida_holding`) = **`R$ {ctrl_ind.divida_liquida_ex_ifrs16_mi:,.2f} Mi`** "
+        f"(Bruta: `R$ {ctrl_ind.divida_bruta_ex_ifrs16_mi:,.2f} Mi` | "
+        f"Caixa: `R$ {ctrl_ind.caixa_total_liquidez_mi:,.2f} Mi`) | "
+        f"Desp. Gerais & Adm. Anual (`despesas_adm_holding`) = `R$ {ctrl_ind.despesas_gerais_adm_anual_dfp_mi:,.2f} Mi` | "
+        f"Dividendos/JCP Recebidos Controladora (`dividendos_jcp_recebidos_anual_dfp_mi`) = "
+        f"`R$ {ctrl_ind.dividendos_jcp_recebidos_anual_dfp_mi:,.2f} Mi`"
+    )
+
+
+def _format_equity_and_vpa_lines(
+    bp_active: BalanceSheetSnapshot,
+    bp_dfp: BalanceSheetSnapshot | None,
+    include_net_debt_ref: bool,
+) -> list[str]:
+    """Formata PL Controlador, VPA e linha opcional de referência DFP."""
+    lines = [
+        f"- **Patrimônio Líquido Controlador**: `R$ {bp_active.patrimonio_liquido_controlador_mi:,.2f} Mi` "
+        f"(Consolidado: `R$ {bp_active.patrimonio_liquido_consolidado_mi:,.2f} Mi` | "
+        f"Minoritários: `R$ {bp_active.participacao_nao_controladores_mi:,.2f} Mi`)",
+        f"- **VPA Controlador (`vpa`)**: **`R$ {bp_active.vpa_controlador_rs:.4f}`**",
+    ]
+    if bp_dfp is not None and bp_dfp.dt_refer != bp_active.dt_refer:
+        debt_part = (
+            f", Dív. Líq. Ex-IFRS16 = `R$ {bp_dfp.divida_liquida_ex_ifrs16_mi:,.2f} Mi`"
+            if include_net_debt_ref
+            else ""
+        )
+        lines.append(
+            f"  *(Ref. DFP {bp_dfp.dt_refer}: PL Controlador = `R$ {bp_dfp.patrimonio_liquido_controlador_mi:,.2f} Mi`, "
+            f"VPA = `R$ {bp_dfp.vpa_controlador_rs:.4f}`{debt_part})*"
+        )
+    return lines
+
+
+def _format_balance_sheet_section(dossier: CvmAccountingDossier, model_type: ModelType) -> list[str]:
+    """Formata a Seção 2 do dossiê CVM adaptada ao modelo de valuation."""
+    bp_active = dossier.balanco_itr_recente or dossier.balanco_dfp_anual
+    bp_dfp = dossier.balanco_dfp_anual
+    ctrl_ind = dossier.controladora_individual
+    lines = ["\n### 2. BALANÇO PATRIMONIAL E ESTRUTURA DE CAPITAL (R$ Milhões)"]
+
+    if bp_active is None:
+        if model_type == "sotp_holding" and ctrl_ind is not None:
+            lines.append(_format_holding_individual_line(ctrl_ind))
+        else:
+            lines.append("- *Balanço patrimonial não localizado no arquivo CVM.*")
+        return lines
+
+    lines.append(f"- **Data-Base Mais Recente**: `{bp_active.dt_refer}` (Escopo: `{bp_active.escopo.upper()}`)")
+
+    if model_type == "sotp_holding":
+        if ctrl_ind is not None:
+            lines.append(_format_holding_individual_line(ctrl_ind))
+        lines.append(
+            f"- **Caixa e Liquidez Imediata**: `R$ {bp_active.caixa_total_liquidez_mi:,.2f} Mi` "
+            f"(Caixa: `R$ {bp_active.caixa_e_equivalentes_mi:,.2f} Mi` + "
+            f"Aplic. CP: `R$ {bp_active.aplicacoes_financeiras_cp_mi:,.2f} Mi`)"
+        )
+        lines.extend(_format_equity_and_vpa_lines(bp_active, bp_dfp, include_net_debt_ref=False))
+        return lines
+
+    lines.append(
+        f"- **Caixa e Liquidez Imediata**: `R$ {bp_active.caixa_total_liquidez_mi:,.2f} Mi` "
+        f"(Caixa: `R$ {bp_active.caixa_e_equivalentes_mi:,.2f} Mi` + "
+        f"Aplic. CP: `R$ {bp_active.aplicacoes_financeiras_cp_mi:,.2f} Mi`)"
+    )
+
+    if model_type in ("gordon_ddm", "saude_ans"):
+        if bp_active.provisoes_contingencias_cpc25_mi != 0:
+            pct_str = _format_pct_ded_suffix(bp_active, bp_dfp, include_divida_hint=False)
+            lines.append(f"- **Provisões CPC 25**: `R$ {bp_active.provisoes_contingencias_cpc25_mi:,.2f} Mi`{pct_str}")
+        if model_type == "saude_ans" and (
+            bp_active.passivo_regulatorio_liquido_mi != 0
+            or bp_active.passivo_regulatorio_bruto_mi != 0
+            or bp_active.ativo_regulatorio_bruto_mi != 0
+        ):
+            lines.append(
+                f"- **Passivo Regulatório / Setorial Líquido**: "
+                f"`R$ {bp_active.passivo_regulatorio_liquido_mi:,.2f} Mi` "
+                f"(Passivo: `R$ {bp_active.passivo_regulatorio_bruto_mi:,.2f} Mi` | "
+                f"Ativo: `R$ {bp_active.ativo_regulatorio_bruto_mi:,.2f} Mi`)"
+            )
+        lines.extend(_format_equity_and_vpa_lines(bp_active, bp_dfp, include_net_debt_ref=False))
+        return lines
+
+    # dcf_fcff: mantém integralmente dívida, IFRS 16, quase-dívida e controladora individual
+    lines.append(
+        f"- **Dívida Bruta Financeira (Ex-IFRS 16)**: `R$ {bp_active.divida_bruta_ex_ifrs16_mi:,.2f} Mi` "
+        f"(CP: `R$ {bp_active.divida_cp_ex_ifrs16_mi:,.2f} Mi` | "
+        f"LP: `R$ {bp_active.divida_lp_ex_ifrs16_mi:,.2f} Mi`)"
+    )
+    lines.append(
+        f"- **Passivo de Arrendamento (IFRS 16)**: `R$ {bp_active.passivo_arrendamento_ifrs16_total_mi:,.2f} Mi` "
+        f"(CP: `R$ {bp_active.passivo_arrendamento_ifrs16_cp_mi:,.2f} Mi` | "
+        f"LP: `R$ {bp_active.passivo_arrendamento_ifrs16_lp_mi:,.2f} Mi`)"
+    )
+    lines.append(
+        "- **DÍVIDA LÍQUIDA EX-IFRS 16 (`divida.divida_financeira_liquida` com `telecom.ifrs16_expurgado: true`)**: "
+        f"**`R$ {bp_active.divida_liquida_ex_ifrs16_mi:,.2f} Mi`**"
+    )
+    lines.append(
+        "- **DÍVIDA LÍQUIDA COM IFRS 16 (`divida.divida_financeira_liquida` padrão)**: "
+        f"**`R$ {bp_active.divida_liquida_com_ifrs16_mi:,.2f} Mi`**"
+    )
+    pct_ded_str = _format_pct_ded_suffix(bp_active, bp_dfp, include_divida_hint=True)
+    lines.append(
+        f"- **Provisões Fiscais, Trabalhistas e Cíveis (`divida.passivos_contingentes` CPC 25)**: "
+        f"`R$ {bp_active.provisoes_contingencias_cpc25_mi:,.2f} Mi`{pct_ded_str}"
+    )
+    lines.append(
+        f"- **Passivo Atuarial / Previdenciário (Bruto CVM — `divida.outros_passivos` não aplica escudo fiscal automático; informar líquido de IR se dedutível)**: "
+        f"`R$ {bp_active.passivo_atuarial_previdencia_mi:,.2f} Mi`"
+    )
+    lines.append(
+        f"- **Passivo Regulatório / Setorial Líquido (`divida.passivos_regulatorios`)**: "
+        f"`R$ {bp_active.passivo_regulatorio_liquido_mi:,.2f} Mi` "
+        f"(Passivo: `R$ {bp_active.passivo_regulatorio_bruto_mi:,.2f} Mi` | "
+        f"Ativo: `R$ {bp_active.ativo_regulatorio_bruto_mi:,.2f} Mi`)"
+    )
+    lines.extend(_format_equity_and_vpa_lines(bp_active, bp_dfp, include_net_debt_ref=True))
+
+    if ctrl_ind is not None and bp_active.escopo == "con":
+        lines.append(_format_holding_individual_line(ctrl_ind))
+    return lines
+
+
+def _detect_data_quality_alerts(dossier: CvmAccountingDossier, model_type: ModelType) -> list[str]:
+    """Detecta anomalias objetivas nos dados contábeis extraídos da CVM."""
+    alerts: list[str] = []
+
+    cap = dossier.capital_social
+    if cap is None or cap.acoes_ex_tesouraria_mi <= 0:
+        alerts.append("Capital Social ausente ou total de ações ex-tesouraria <= 0 (`num_acoes` indisponível).")
+
+    bp_active = dossier.balanco_itr_recente or dossier.balanco_dfp_anual
+    bp_itr = dossier.balanco_itr_recente
+    bp_dfp = dossier.balanco_dfp_anual
+
+    if bp_active is None:
+        alerts.append("Balanço Patrimonial (ITR e DFP) ausente no dossiê CVM.")
+    else:
+        if bp_active.patrimonio_liquido_controlador_mi <= 0 or bp_active.vpa_controlador_rs <= 0:
+            alerts.append(
+                f"Patrimônio Líquido Controlador (`R$ {bp_active.patrimonio_liquido_controlador_mi:,.2f} Mi`) "
+                f"ou VPA (`R$ {bp_active.vpa_controlador_rs:.4f}`) não positivo em `{bp_active.dt_refer}`."
+            )
+        if (
+            bp_itr is not None
+            and bp_dfp is not None
+            and bp_dfp.dt_refer != bp_itr.dt_refer
+            and abs(bp_dfp.patrimonio_liquido_controlador_mi) > 0
+        ):
+            pl_jump_pct = (
+                (bp_itr.patrimonio_liquido_controlador_mi - bp_dfp.patrimonio_liquido_controlador_mi)
+                / abs(bp_dfp.patrimonio_liquido_controlador_mi)
+                * 100.0
+            )
+            if abs(pl_jump_pct) > 100.0:
+                alerts.append(
+                    f"Variação estrutural relevante de PL Controlador ({pl_jump_pct:+.1f}% entre DFP "
+                    f"`{bp_dfp.dt_refer}` e ITR `{bp_itr.dt_refer}`) — verificar possível M&A ou reorganização."
+                )
+
+    hist = dossier.historico_anual
+    sorted_keys = sorted(hist.keys())
+
+    # Detecta saltos >100% YoY de PL implícito quando o ROE contábil está disponível em anos consecutivos
+    implied_pls: list[tuple[str, float]] = []
+    for k in sorted_keys:
+        pf = hist[k]
+        if pf.roe_contabil_pct is not None and pf.roe_contabil_pct != 0 and pf.lucro_liquido_controlador_mi != 0:
+            implied_pls.append((pf.periodo, pf.lucro_liquido_controlador_mi / (pf.roe_contabil_pct / 100.0)))
+    for idx in range(1, len(implied_pls)):
+        prev_per, prev_pl = implied_pls[idx - 1]
+        curr_per, curr_pl = implied_pls[idx]
+        if abs(prev_pl) > 0:
+            yoy_pl_pct = (curr_pl - prev_pl) / abs(prev_pl) * 100.0
+            if abs(yoy_pl_pct) > 100.0:
+                alerts.append(
+                    f"Salto estrutural YoY de PL implícito ({yoy_pl_pct:+.1f}% entre `{prev_per}` e `{curr_per}`) "
+                    "— verificar possível M&A ou reorganização societária."
+                )
+
+    all_periods: list[PeriodFinancials] = [hist[k] for k in sorted_keys]
+    if dossier.itr_acumulado_ytd is not None:
+        all_periods.append(dossier.itr_acumulado_ytd)
+
+    neg_da = [f"{p.periodo} (R$ {p.depreciacao_amortizacao_mi:,.2f} Mi)" for p in all_periods if p.depreciacao_amortizacao_mi < 0]
+    if neg_da:
+        alerts.append(f"Depreciação & Amortização negativa em {', '.join(neg_da)} — verificar sinal/estorno na DFC CVM.")
+
+    if not hist:
+        alerts.append("Série histórica anual (DRE/DFC) ausente no dossiê CVM.")
+        return alerts
+
+    latest = hist[sorted_keys[-1]]
+    if latest.roe_contabil_pct is None:
+        alerts.append(f"ROE Contábil indisponível (`None`) no exercício `{latest.periodo}`.")
+
+    if model_type == "dcf_fcff":
+        if latest.receita_liquida_mi == 0.0:
+            alerts.append(f"Receita Líquida zerada (`0.00`) em `{latest.periodo}` (campo crítico para DCF).")
+        if latest.depreciacao_amortizacao_mi == 0.0:
+            alerts.append(f"Depreciação & Amortização zerada (`0.00`) em `{latest.periodo}` (verificar DFC CVM).")
+        if latest.capex_imobilizado_intangivel_mi == 0.0:
+            alerts.append(f"CapEx Caixa zerado (`0.00`) em `{latest.periodo}` (verificar investimentos no release).")
+        if not dossier.resumo_series_dcf.anos:
+            alerts.append("Vetores históricos de FCFF (`resumo_series_dcf`) vazios.")
+    elif model_type == "gordon_ddm":
+        if latest.lucro_liquido_controlador_mi == 0.0:
+            alerts.append(f"Lucro Líquido Controlador zerado (`0.00`) em `{latest.periodo}` (crítico para Gordon/DDM).")
+        if latest.receita_liquida_mi == 0.0 and latest.equivalencia_patrimonial_mi == 0.0:
+            alerts.append(
+                f"Receita Líquida e Equivalência Patrimonial zeradas (`0.00`) em `{latest.periodo}` — "
+                "verificar DRE/MEP no release."
+            )
+        if latest.dividendos_jcp_pagos_mi == 0.0:
+            alerts.append(
+                f"Dividendos e JCP Pagos zerados (`0.00`) em `{latest.periodo}` — verificar payout no release."
+            )
+    elif model_type == "sotp_holding":
+        ctrl_ind = dossier.controladora_individual
+        if ctrl_ind is None:
+            alerts.append("Visão Controladora Individual ausente (dívida e G&A da holding indisponíveis via CVM).")
+        else:
+            if ctrl_ind.despesas_gerais_adm_anual_dfp_mi == 0.0:
+                alerts.append(
+                    "Despesas Gerais & Adm. da Controladora Individual zeradas (`0.00`) — verificar G&A no release."
+                )
+            if ctrl_ind.dividendos_jcp_recebidos_anual_dfp_mi == 0.0:
+                alerts.append("Dividendos/JCP recebidos pela Controladora Individual zerados (`0.00`).")
+        if latest.equivalencia_patrimonial_mi == 0.0:
+            alerts.append(f"Equivalência Patrimonial zerada (`0.00`) em `{latest.periodo}` para holding SOTP.")
+    elif model_type == "saude_ans":
+        if latest.receita_liquida_mi == 0.0:
+            alerts.append(f"Receita Líquida (contraprestações) zerada (`0.00`) em `{latest.periodo}`.")
+        if latest.lucro_liquido_controlador_mi == 0.0:
+            alerts.append(f"Lucro Líquido Controlador zerado (`0.00`) em `{latest.periodo}`.")
+
+    return alerts
+
+
 def format_cvm_markdown(dossier: CvmAccountingDossier) -> str:
-    """Formata CvmAccountingDossier em Markdown para a Fase 1 referenciando campos do JSON spec."""
+    """Formata CvmAccountingDossier em Markdown adaptado ao modelo para a Fase 1."""
+    model_type = route_company(dossier.ticker).modelo_recomendado
     lines: list[str] = [
         "=" * 80,
         f" DOSSIÊ CONTÁBIL CVM (DADOS ABERTOS OFICIAIS) — {dossier.ticker} ({dossier.denom_cia or ''})",
@@ -243,95 +573,7 @@ def format_cvm_markdown(dossier: CvmAccountingDossier) -> str:
     else:
         lines.append("- *Composição do capital não localizada no arquivo CVM.*")
 
-    bp_active = dossier.balanco_itr_recente or dossier.balanco_dfp_anual
-    bp_dfp = dossier.balanco_dfp_anual
-    lines.append("\n### 2. BALANÇO PATRIMONIAL E ESTRUTURA DE CAPITAL (R$ Milhões)")
-    if bp_active is not None:
-        lines.append(
-            f"- **Data-Base Mais Recente**: `{bp_active.dt_refer}` (Escopo: `{bp_active.escopo.upper()}`)"
-        )
-        lines.append(
-            f"- **Caixa e Liquidez Imediata**: `R$ {bp_active.caixa_total_liquidez_mi:,.2f} Mi` "
-            f"(Caixa: `R$ {bp_active.caixa_e_equivalentes_mi:,.2f} Mi` + "
-            f"Aplic. CP: `R$ {bp_active.aplicacoes_financeiras_cp_mi:,.2f} Mi`)"
-        )
-        lines.append(
-            f"- **Dívida Bruta Financeira (Ex-IFRS 16)**: `R$ {bp_active.divida_bruta_ex_ifrs16_mi:,.2f} Mi` "
-            f"(CP: `R$ {bp_active.divida_cp_ex_ifrs16_mi:,.2f} Mi` | "
-            f"LP: `R$ {bp_active.divida_lp_ex_ifrs16_mi:,.2f} Mi`)"
-        )
-        lines.append(
-            f"- **Passivo de Arrendamento (IFRS 16)**: `R$ {bp_active.passivo_arrendamento_ifrs16_total_mi:,.2f} Mi` "
-            f"(CP: `R$ {bp_active.passivo_arrendamento_ifrs16_cp_mi:,.2f} Mi` | "
-            f"LP: `R$ {bp_active.passivo_arrendamento_ifrs16_lp_mi:,.2f} Mi`)"
-        )
-        lines.append(
-            "- **DÍVIDA LÍQUIDA EX-IFRS 16 (`divida.divida_financeira_liquida` com `telecom.ifrs16_expurgado: true`)**: "
-            f"**`R$ {bp_active.divida_liquida_ex_ifrs16_mi:,.2f} Mi`**"
-        )
-        lines.append(
-            "- **DÍVIDA LÍQUIDA COM IFRS 16 (`divida.divida_financeira_liquida` padrão)**: "
-            f"**`R$ {bp_active.divida_liquida_com_ifrs16_mi:,.2f} Mi`**"
-        )
-
-        pct_ded = bp_active.pct_contingencia_dedutivel_cvm
-        if pct_ded is None and bp_dfp is not None:
-            pct_ded = bp_dfp.pct_contingencia_dedutivel_cvm
-
-        pct_ded_str = ""
-        if pct_ded is not None:
-            trab_civel = (
-                bp_active.provisoes_trabalhistas_civeis_mi
-                if bp_active.provisoes_trabalhistas_civeis_mi
-                else (bp_dfp.provisoes_trabalhistas_civeis_mi if bp_dfp is not None else 0.0)
-            )
-            fiscal = (
-                bp_active.provisoes_fiscais_mi
-                if bp_active.provisoes_fiscais_mi
-                else (bp_dfp.provisoes_fiscais_mi if bp_dfp is not None else 0.0)
-            )
-            pct_ded_str = (
-                f" | **Sugestão `divida.pct_contingencia_dedutivel`: `{pct_ded:.2f}%`** "
-                f"(Trab/Cível: `R$ {trab_civel:,.2f} Mi` vs Fiscal: `R$ {fiscal:,.2f} Mi`)"
-            )
-
-        lines.append(
-            f"- **Provisões Fiscais, Trabalhistas e Cíveis (`divida.passivos_contingentes` CPC 25)**: "
-            f"`R$ {bp_active.provisoes_contingencias_cpc25_mi:,.2f} Mi`{pct_ded_str}"
-        )
-        lines.append(
-            f"- **Passivo Atuarial / Previdenciário (Bruto CVM — `divida.outros_passivos` não aplica escudo fiscal automático; informar líquido de IR se dedutível)**: "
-            f"`R$ {bp_active.passivo_atuarial_previdencia_mi:,.2f} Mi`"
-        )
-        lines.append(
-            f"- **Passivo Regulatório / Setorial Líquido (`divida.passivos_regulatorios`)**: "
-            f"`R$ {bp_active.passivo_regulatorio_liquido_mi:,.2f} Mi` "
-            f"(Passivo: `R$ {bp_active.passivo_regulatorio_bruto_mi:,.2f} Mi` | "
-            f"Ativo: `R$ {bp_active.ativo_regulatorio_bruto_mi:,.2f} Mi`)"
-        )
-        lines.append(
-            f"- **Patrimônio Líquido Controlador**: `R$ {bp_active.patrimonio_liquido_controlador_mi:,.2f} Mi` "
-            f"(Consolidado: `R$ {bp_active.patrimonio_liquido_consolidado_mi:,.2f} Mi` | "
-            f"Minoritários: `R$ {bp_active.participacao_nao_controladores_mi:,.2f} Mi`)"
-        )
-        lines.append(f"- **VPA Controlador (`vpa`)**: **`R$ {bp_active.vpa_controlador_rs:.4f}`**")
-        if bp_dfp is not None and bp_dfp.dt_refer != bp_active.dt_refer:
-            lines.append(
-                f"  *(Ref. DFP {bp_dfp.dt_refer}: PL Controlador = `R$ {bp_dfp.patrimonio_liquido_controlador_mi:,.2f} Mi`, "
-                f"VPA = `R$ {bp_dfp.vpa_controlador_rs:.4f}`, "
-                f"Dív. Líq. Ex-IFRS16 = `R$ {bp_dfp.divida_liquida_ex_ifrs16_mi:,.2f} Mi`)*"
-            )
-
-        ctrl_ind = dossier.controladora_individual
-        if ctrl_ind is not None and bp_active.escopo == "con":
-            lines.append(
-                "- **Visão Controladora Individual (Para SOTP Holdings)**: "
-                f"Dívida Líquida Holding (`divida_liquida_holding`) = **`R$ {ctrl_ind.divida_liquida_ex_ifrs16_mi:,.2f} Mi`** "
-                f"(Bruta: `R$ {ctrl_ind.divida_bruta_ex_ifrs16_mi:,.2f} Mi` | "
-                f"Caixa: `R$ {ctrl_ind.caixa_total_liquidez_mi:,.2f} Mi`) | "
-                f"Desp. Gerais & Adm. Anual (`despesas_adm_holding`) = `R$ {ctrl_ind.despesas_gerais_adm_anual_dfp_mi:,.2f} Mi` | "
-                f"Dividendos/JCP Recebidos Controladora = `R$ {ctrl_ind.dividendos_jcp_recebidos_anual_dfp_mi:,.2f} Mi`"
-            )
+    lines.extend(_format_balance_sheet_section(dossier, model_type))
 
     hist = dossier.historico_anual
     itr_ytd = dossier.itr_acumulado_ytd
@@ -354,31 +596,11 @@ def format_cvm_markdown(dossier: CvmAccountingDossier) -> str:
                 vals.append(f"{v:,.2f}" if isinstance(v, (int, float)) else "N/D")
             return "| " + " | ".join(vals) + " |"
 
-        metrics = [
-            ("Receita Líquida (`3.01`)", "receita_liquida_mi"),
-            ("EBIT (`3.05`)", "ebit_mi"),
-            ("Depreciação & Amortização (`DFC`)", "depreciacao_amortizacao_mi"),
-            ("EBITDA Contábil Aprox. (`EBIT + D&A`)", "ebitda_contabil_aprox_mi"),
-            ("Equivalência Patrimonial", "equivalencia_patrimonial_mi"),
-            ("Resultado Financeiro Líquido", "resultado_financeiro_mi"),
-            ("Lucro Líquido Controlador", "lucro_liquido_controlador_mi"),
-            ("ROE Contábil (`LL / PL Controlador` %)", "roe_contabil_pct"),
-            ("Fluxo de Caixa Operacional (`FCO 6.01`)", "fco_reportado_mi"),
-            ("Juros Pagos no FCO (`6.01`)", "juros_pagos_fco_mi"),
-            ("Juros Pagos no Financiamento (`6.03`)", "juros_pagos_financiamento_mi"),
-            ("Juros de Arrendamento Pagos (IFRS 16)", "juros_arrendamento_pagos_mi"),
-            ("Principal de Arrendamento Pago (IFRS 16)", "principal_arrendamento_pago_mi"),
-            ("CapEx Caixa (`Imob + Intang + Contratual`)", "capex_imobilizado_intangivel_mi"),
-            ("Dividendos e JCP Pagos (`6.03`)", "dividendos_jcp_pagos_mi"),
-            ("Dividendos e JCP Recebidos", "dividendos_jcp_recebidos_mi"),
-            ("**FCFF Contábil (Com IFRS 16 na Dívida)**", "fcff_contabil_com_ifrs16_mi"),
-            ("**FCFF Contábil (Ex-IFRS 16 / Lease Deduzido)**", "fcff_contabil_ex_ifrs16_mi"),
-        ]
-        for label, attr in metrics:
+        for label, attr in _METRICS_BY_MODEL[model_type]:
             lines.append(f"| {label} {_row_vals(attr)}")
 
     res_dcf = dossier.resumo_series_dcf
-    if res_dcf.anos:
+    if model_type == "dcf_fcff" and res_dcf.anos:
         lines.append(
             "\n### 4. VETORES HISTÓRICOS PRONTOS PARA O JSON SPEC "
             "(`growth_context.historico_fcf` e `growth_context.cagr_historico`)"
@@ -393,6 +615,12 @@ def format_cvm_markdown(dossier: CvmAccountingDossier) -> str:
             f"- **Telecom/Varejo (`telecom.ifrs16_expurgado: true`)**: `\"historico_fcf\": {f_ex}`, "
             f"`\"cagr_historico\": {json.dumps(res_dcf.cagr_fcff_ex_ifrs16_pct)}`"
         )
+
+    alerts = _detect_data_quality_alerts(dossier, model_type)
+    if alerts:
+        lines.append("\n### Alertas de Qualidade de Dados")
+        for alert in alerts:
+            lines.append(f"- ⚠ {alert}")
 
     return "\n".join(lines)
 

@@ -262,6 +262,129 @@ class TestParseBalanceSheet:
         assert bp.provisoes_trabalhistas_civeis_mi == 603.44
         assert bp.pct_contingencia_dedutivel_cvm == 40.68
 
+    def test_ind_holding_excludes_fvpl_titulos_designados_while_con_keeps_liquidity(self):
+        bpa = [
+            _row("1.01.01", "Caixa e Equivalentes de Caixa", 2_178_000),
+            _row("1.01.02", "Aplicações Financeiras", 1_550_000),
+            _row("1.01.02.01", "Aplicações Financeiras Avaliadas a Valor Justo através do Resultado", 1_550_000),
+            _row("1.01.02.01.02", "Títulos Designados a Valor Justo", 1_550_000),
+        ]
+        bpp = [
+            _row("2.01.04", "Empréstimos e Financiamentos", 55_000),
+            _row("2.02.01", "Empréstimos e Financiamentos", 3_024_000),
+            _row("2.03", "Patrimônio Líquido", 90_000_000),
+        ]
+
+        bp_ind = parse_balance_sheet(bpa, bpp, "ind", num_acoes_ex_tes_mi=11_207.35)
+        assert bp_ind is not None
+        assert bp_ind.caixa_e_equivalentes_mi == 2178.0
+        assert bp_ind.aplicacoes_financeiras_cp_mi == 0.0
+        assert bp_ind.caixa_total_liquidez_mi == 2178.0
+        assert bp_ind.divida_liquida_ex_ifrs16_mi == 901.0
+
+        bp_con = parse_balance_sheet(bpa, bpp, "con", num_acoes_ex_tes_mi=11_207.35)
+        assert bp_con is not None
+        assert bp_con.aplicacoes_financeiras_cp_mi == 1550.0
+        assert bp_con.caixa_total_liquidez_mi == 3728.0
+
+    def test_related_party_commercial_excluded_while_explicit_financial_debt_included(self):
+        bpa = [_row("1.01.01", "Caixa e Equivalentes de Caixa", 100_000)]
+        bpp_generic = [
+            _row("2.01.04", "Empréstimos e Financiamentos", 200_000),
+            _row("2.01.05.01", "Passivos com Partes Relacionadas", 50_000),
+            _row("2.02.02.01", "Mútuos com Partes Relacionadas", 300_000),
+            _row("2.03", "Patrimônio Líquido", 1_000_000),
+        ]
+        bp_no_generic = parse_balance_sheet(
+            bpa,
+            bpp_generic,
+            "con",
+            num_acoes_ex_tes_mi=100.0,
+            include_generic_related_party_debt=False,
+        )
+        assert bp_no_generic is not None
+        # 2.01.05.01 genérico excluído; 2.02.02.01 explícito ("Mútuos") incluído
+        assert bp_no_generic.divida_cp_ex_ifrs16_mi == 200.0
+        assert bp_no_generic.divida_lp_ex_ifrs16_mi == 300.0
+
+        bpp_comm_child = [
+            _row("2.01.04", "Empréstimos e Financiamentos", 200_000),
+            _row("2.01.05.01", "Passivos com Partes Relacionadas", 80_000),
+            _row("2.01.05.01.01", "Fornecedores - Partes Relacionadas", 80_000),
+            _row("2.03", "Patrimônio Líquido", 1_000_000),
+        ]
+        bp_comm = parse_balance_sheet(bpa, bpp_comm_child, "con", num_acoes_ex_tes_mi=100.0)
+        assert bp_comm is not None
+        assert bp_comm.divida_cp_ex_ifrs16_mi == 200.0
+
+    def test_asymmetric_and_provisions_derivatives_excluded_from_net_debt(self):
+        bpa = [_row("1.01.01", "Caixa e Equivalentes de Caixa", 500_000)]
+        bpp_tims_like = [
+            _row("2.01.04", "Empréstimos e Financiamentos", 300_000),
+            _row("2.01.06.02.05", "Instrumentos financeiros derivativos", 74_288),
+            _row("2.03", "Patrimônio Líquido", 1_000_000),
+        ]
+        bp = parse_balance_sheet(bpa, bpp_tims_like, "con", num_acoes_ex_tes_mi=100.0)
+        assert bp is not None
+        assert bp.divida_bruta_ex_ifrs16_mi == 300.0
+        assert bp.divida_liquida_ex_ifrs16_mi == -200.0
+
+        # Derivativo passivo em 2.01.05.* sem linha de derivativo ativo correspondente em 1.01.08.*/1.02.01.*
+        bpp_one_sided = [
+            _row("2.01.04", "Empréstimos e Financiamentos", 300_000),
+            _row("2.01.05.02.04", "Derivativos", 40_000),
+            _row("2.03", "Patrimônio Líquido", 1_000_000),
+        ]
+        bp_one_sided = parse_balance_sheet(bpa, bpp_one_sided, "con", num_acoes_ex_tes_mi=100.0)
+        assert bp_one_sided is not None
+        assert bp_one_sided.divida_bruta_ex_ifrs16_mi == 300.0
+
+    def test_lease_penalty_provisions_excluded_from_ifrs16_and_all_cpc25_collected(self):
+        bpa = [_row("1.01.01", "Caixa", 100_000)]
+        bpp = [
+            _row("2.01.06", "Provisões", 300_000),
+            _row("2.01.06.01", "Provisões Fiscais Previdenciárias Trabalhistas e Cíveis", 50_000),
+            _row("2.01.06.02", "Outras Provisões", 250_000),
+            _row("2.01.06.02.04", "Passivo de arrendamento", 120_000),
+            _row("2.01.06.02.05", "Provisão para Multa de Rescisão de Arrendamento", 30_000),
+            _row("2.01.06.02.08", "Outros passivos e provisões", 100_000),
+            _row("2.02.04", "Provisões", 1_500_000),
+            _row("2.02.04.01", "Provisões Fiscais Previdenciárias Trabalhistas e Cíveis", 400_000),
+            _row("2.02.04.02", "Outras Provisões", 1_100_000),
+            _row("2.02.04.02.04", "Provisão para Desmobilização e Gastos Ambientais", 200_000),
+            _row("2.02.04.02.05", "Outras Provisões para Riscos", 100_000),
+            _row("2.02.04.02.07", "Passivo de arrendamento", 800_000),
+            _row("2.03", "Patrimônio Líquido", 5_000_000),
+            _row("2.03.05", "Reserva de Arrendamento", 99_000),
+        ]
+        bp = parse_balance_sheet(bpa, bpp, "con", num_acoes_ex_tes_mi=100.0)
+        assert bp is not None
+        # Somente 2.01.06.02.04 (120) + 2.02.04.02.07 (800) entram em IFRS 16; multa e PL excluídos
+        assert bp.passivo_arrendamento_ifrs16_cp_mi == 120.0
+        assert bp.passivo_arrendamento_ifrs16_lp_mi == 800.0
+        assert bp.passivo_arrendamento_ifrs16_total_mi == 920.0
+        # CPC 25 = 50 (2.01.06.01) + 30 (multa rescisão) + 400 (2.02.04.01) + 100 (riscos) = 580
+        assert bp.provisoes_contingencias_cpc25_mi == 580.0
+
+    def test_generic_provisoes_and_desmantelamento_included_while_excluded_lines_dropped(self):
+        bpa = [_row("1.01.01", "Caixa", 100_000)]
+        bpp = [
+            _row("2.02.04", "Provisões", 1_750_000),
+            _row("2.02.04.02", "Outras Provisões", 1_750_000),
+            _row("2.02.04.02.04", "Provisão para Desmantelamento", 320_000),
+            _row("2.02.04.02.05", "Provisões", 480_000),
+            _row("2.02.04.02.06", "Provisão para Desmobilização", 200_000),
+            _row("2.02.04.02.07", "Outros passivos e provisões", 150_000),
+            _row("2.02.04.02.08", "Provisões para Plano de Aposentadoria e Assistência Médica", 500_000),
+            _row("2.02.04.02.09", "Provisão Atuarial", 100_000),
+            _row("2.03", "Patrimônio Líquido", 5_000_000),
+        ]
+        bp = parse_balance_sheet(bpa, bpp, "con", num_acoes_ex_tes_mi=100.0)
+        assert bp is not None
+        # 320 (Desmantelamento) + 480 (Provisões genérica) = 800; Desmobilização, Outros passivos e atuariais excluídos
+        assert bp.provisoes_contingencias_cpc25_mi == 800.0
+        assert bp.passivo_atuarial_previdencia_mi == 500.0
+
 
 class TestParseDreAndDfc:
     def test_empty_both_returns_none(self):
@@ -374,4 +497,61 @@ class TestParseDreAndDfc:
         parsed_guard = parse_dre_and_dfc(dre_pos, dfc_neg, "con", "2025")
         assert parsed_guard is not None
         assert parsed_guard.ebit_mi == 1000.0
+        assert parsed_guard.depreciacao_amortizacao_mi == 0.0
         assert parsed_guard.ebitda_contabil_aprox_mi == 1000.0
+
+    def test_dfc_separates_fco_vs_fin_lease_interest_and_ignores_bundled_debt(self):
+        dre = [
+            _row("3.01", "Receita Líquida", 1_000_000),
+            _row("3.05", "Resultado Antes do Resultado Financeiro e dos Tributos", 300_000),
+            _row("3.11", "Lucro Líquido do Período", 200_000),
+        ]
+        dfc = [
+            _row("6.01", "Caixa Líquido Atividades Operacionais", 400_000),
+            _row("6.01.01.02", "Depreciações e Amortizações", 50_000),
+            _row("6.01.01.09", "Amortização de Prêmio de Debêntures", -20_000),
+            _row("6.01.03.01", "Juros Pagos sobre Empréstimos, Financiamentos e Arrendamentos", -100_000),
+            _row("6.01.03.02", "Juros Pagos sobre Arrendamento Mercantil", -30_000),
+            _row("6.02.01", "Aquisição de Imobilizado", -100_000),
+            _row("6.03.01", "Amortização de Empréstimos e Arrendamentos", -200_000),
+            _row("6.03.02", "Pagamento de Principal de Arrendamento", -40_000),
+            _row("6.03.03", "Pagamento de Juros de Arrendamento", -10_000),
+        ]
+        parsed = parse_dre_and_dfc(dre, dfc, "con", "2025", pl_controlador_ref_mi=1_000.0)
+        assert parsed is not None
+        # Prêmio de debênture negativo não reduz D&A (50.0)
+        assert parsed.depreciacao_amortizacao_mi == 50.0
+        # 6.01.03.01 (empréstimos + arrendamentos) -> juros_pagos_fco = 100.0
+        assert parsed.juros_pagos_fco_mi == 100.0
+        # Juros arrendamento totais = 30 (FCO) + 10 (6.03) = 40.0
+        assert parsed.juros_arrendamento_pagos_mi == 40.0
+        # 6.03.01 (empréstimos + arrendamentos) ignorado em principal_arrendamento_pago -> somente 40.0
+        assert parsed.principal_arrendamento_pago_mi == 40.0
+        assert parsed.desembolso_total_arrendamento_mi == 80.0
+        # fcff_com_ifrs16 = 400 + 100 * (1 - 0.34) - 100 = 366.0
+        assert parsed.fcff_contabil_com_ifrs16_mi == 366.0
+        # fcff_ex_ifrs16 deduz apenas saídas de 6.03 (40 + 10 = 50), sem dupla contagem dos 30 do FCO
+        assert parsed.fcff_contabil_ex_ifrs16_mi == 316.0
+
+    def test_insurance_dre_mep_preserves_nonzero_parent_and_broader_labels(self):
+        dre_bbse = [
+            _row("3.06", "Resultado de Equivalência Patrimonial", 5_340_918),
+            _row("3.06.01", "Receitas de Equivalência Patrimonial", 5_340_918),
+            _row("3.06.02", "Despesas de Equivalência Patrimonial", 0),
+            _row("3.07", "Resultado Antes do Resultado Financeiro e dos Tributos", 9_865_768),
+            _row("3.08", "Resultado Financeiro", 1_075_600),
+            _row("3.13", "Lucro/Prejuízo Consolidado do Período", 9_017_329),
+            _row("3.13.01", "Atribuído a Sócios da Empresa Controladora", 9_017_329),
+        ]
+        parsed = parse_dre_and_dfc(dre_bbse, [], "con", "2025", pl_controlador_ref_mi=10_383.8)
+        assert parsed is not None
+        assert parsed.equivalencia_patrimonial_mi == 5340.92
+        assert parsed.ebit_mi == 9865.77
+
+        dre_deep = [
+            _row("3.05.02.01", "Resultado de Participações Societárias", 250_000),
+            _row("3.11", "Lucro/Prejuízo do Período", 300_000),
+        ]
+        parsed_deep = parse_dre_and_dfc(dre_deep, [], "con", "2025")
+        assert parsed_deep is not None
+        assert parsed_deep.equivalencia_patrimonial_mi == 250.0

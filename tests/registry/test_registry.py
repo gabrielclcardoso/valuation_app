@@ -5,6 +5,7 @@ from pydantic import TypeAdapter, ValidationError
 
 from valuation_engine.registry import (
     COMPANY_REGISTRY,
+    PDF_ALIAS_STOP_WORDS,
     SECTOR_RISK_PROFILES,
     CompanyProfile,
     SectorRiskProfile,
@@ -111,7 +112,9 @@ class TestCompanyRegistryCompleteness:
 
     def test_expected_pdf_aliases_for_key_companies(self):
         expected_aliases = {
-            "BBAS3": ["bbas", "banco do brasil", "bb ", "bbas3"],
+            "BBAS3": ["bbas", "banco do brasil", "bbas3"],
+            "BBSE3": ["bbse", "bb seguridade", "bbse3"],
+            "CXSE3": ["cxse", "caixa seguridade", "cxse3"],
             "ITUB4": ["itub", "itau unibanco", "itaú unibanco", "itau ", "itaú ", "itub4"],
             "ITSA4": ["itsa", "itausa", "itaúsa", "itsa4"],
             "PETR4": ["petr", "petrobras", "petr4"],
@@ -177,8 +180,24 @@ class TestLookupAndPdfAliases:
         assert aliases_no_digits == ["xyz", "empresa", "modelo", "teste"]
 
     def test_get_pdf_aliases_unknown_ticker_with_digits(self):
-        aliases = get_pdf_aliases("NOVO3", "Companhia Brasileira de Serviços Seguros S/A")
-        assert aliases == ["novo", "novo3", "seguros"]
+        aliases = get_pdf_aliases("NOVO3", "Companhia Brasileira de Serviços Logística Seguros S/A")
+        assert aliases == ["novo", "novo3", "logística"]
+
+    def test_pdf_alias_stop_words_prevent_financial_sector_collisions(self):
+        for sw in ("seguridade", "banco", "seguros", "previdencia", "previdência", "caixa"):
+            assert sw in PDF_ALIAS_STOP_WORDS
+
+        bbas_aliases = get_pdf_aliases("BBAS3", "BCO BRASIL S.A.")
+        bbse_aliases = get_pdf_aliases("BBSE3", "BB SEGURIDADE PARTICIPAÇÕES S.A.")
+        cxse_aliases = get_pdf_aliases("CXSE3", "CAIXA SEGURIDADE PARTICIPAÇÕES S.A.")
+
+        assert bbas_aliases == ["bbas", "banco do brasil", "bbas3"]
+        assert "bb " not in bbas_aliases
+        assert bbse_aliases == ["bbse", "bb seguridade", "bbse3"]
+        assert cxse_aliases == ["cxse", "caixa seguridade", "cxse3"]
+        assert "seguridade" not in bbse_aliases
+        assert "seguridade" not in cxse_aliases
+        assert "caixa" not in cxse_aliases
 
 
 class TestSectorRiskProfiles:

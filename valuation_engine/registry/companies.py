@@ -100,6 +100,12 @@ PDF_ALIAS_STOP_WORDS: frozenset[str] = frozenset(
         "saneamento",
         "telecomunicacoes",
         "telecomunicações",
+        "seguridade",
+        "banco",
+        "seguros",
+        "previdencia",
+        "previdência",
+        "caixa",
     }
 )
 
@@ -128,7 +134,7 @@ def _c(
 COMPANY_REGISTRY: dict[str, CompanyProfile] = dict(
     [
         # ── Bancos ────────────────────────────────────────────────────────────
-        _c("BBAS", "001023", "BCO BRASIL S.A.", "gordon_ddm", ["bbas", "banco do brasil", "bb "], "banco_estatal"),
+        _c("BBAS", "001023", "BCO BRASIL S.A.", "gordon_ddm", ["bbas", "banco do brasil"], "banco_estatal"),
         _c("ITUB", "019348", "ITAU UNIBANCO HOLDING S.A.", "gordon_ddm", ["itub", "itau unibanco", "itaú unibanco", "itau ", "itaú "], "banco_privado"),
         _c("BBDC", "000906", "BCO BRADESCO S.A.", "gordon_ddm", sector_key="banco_privado"),
         _c("SANB", "020532", "BCO SANTANDER (BRASIL) S.A.", "gordon_ddm", sector_key="banco_privado"),

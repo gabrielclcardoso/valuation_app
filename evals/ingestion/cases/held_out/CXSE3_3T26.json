@@ -1,0 +1,65 @@
+{
+  "ticker": "CXSE3",
+  "split": "held_out",
+  "modelo_esperado": "gordon_ddm",
+  "ano_dfp": 2025,
+  "ano_itr": 2026,
+  "trimestre_itr": 3,
+  "reference_year": 2026,
+  "cvm_assertions": [
+    {
+      "path": "capital_social.acoes_ex_tesouraria_mi",
+      "expected": 3000.0,
+      "rel_tol": 0.005
+    },
+    {
+      "path": "balanco_itr_recente.vpa_controlador_rs",
+      "expected": 4.67,
+      "rel_tol": 0.005
+    },
+    {
+      "path": "historico_anual.2025.lucro_liquido_controlador_mi",
+      "expected": 4291.56,
+      "rel_tol": 0.005
+    },
+    {
+      "path": "historico_anual.2025.roe_contabil_pct",
+      "expected": 31.67,
+      "abs_tol": 0.1
+    }
+  ],
+  "cvm_invariants": [
+    {
+      "name": "itr_da_non_negative",
+      "path": "itr_acumulado_ytd.depreciacao_amortizacao_mi",
+      "op": "ge",
+      "value": 0,
+      "note": "9M26 D&A currently parses as -6.21"
+    },
+    {
+      "name": "2024_roe_available",
+      "path": "historico_anual.2024.roe_contabil_pct",
+      "op": "not_none"
+    }
+  ],
+  "pdf_assertions": {
+    "expect_pdf_found": true,
+    "max_matched_pdfs": 1,
+    "required_facts": [
+      { "name": "ROE", "pattern": "\\broe\\b", "required": true },
+      { "name": "Sinistralidade", "pattern": "sinistralidade", "required": true },
+      { "name": "Combinado", "pattern": "combinado", "required": true },
+      { "name": "Payout", "pattern": "payout", "required": true },
+      { "name": "Dividendos", "pattern": "dividendos", "required": true },
+      { "name": "Premios Habitacional", "pattern": "habitacional", "required": true }
+    ],
+    "max_pdf_chars": 35000,
+    "max_truncated_slices": 0
+  },
+  "markdown_assertions": {
+    "must_contain": ["VPA Controlador", "Lucro Líquido Controlador", "ROE Contábil"],
+    "must_not_contain": ["FCFF Contábil"],
+    "max_cvm_chars": 7000
+  },
+  "notes": "Capitalized state insurer holding (Gordon/DDM). Tests PDF slicer failure (0 slices) and cross-match with BBSE3."
+}

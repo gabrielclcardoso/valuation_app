@@ -1,0 +1,80 @@
+{
+  "ticker": "VIVT3",
+  "split": "held_out",
+  "modelo_esperado": "dcf_fcff",
+  "ano_dfp": 2025,
+  "ano_itr": 2026,
+  "trimestre_itr": 3,
+  "reference_year": 2026,
+  "cvm_assertions": [
+    {
+      "path": "capital_social.acoes_ex_tesouraria_mi",
+      "expected": 3195.6064,
+      "rel_tol": 0.005
+    },
+    {
+      "path": "balanco_itr_recente.divida_liquida_ex_ifrs16_mi",
+      "expected": -2268.7,
+      "abs_tol": 100.0,
+      "note": "Standard CVM ex-IFRS16 (-2,268.70M = 4,817.50M gross debt - 7,086.20M cash), excluding commercial related-party payables (2.01.05.01+2.02.02.01 = 130.03M); Release p.11 reports -2,420.4M"
+    },
+    {
+      "path": "balanco_itr_recente.passivo_arrendamento_ifrs16_total_mi",
+      "expected": 16181.19,
+      "rel_tol": 0.001,
+      "note": "2.01.04.03 + 2.02.01.03 = 16,181.186M matching Release p.11 (16,181.2M); excludes 2.01.06.02.06 lease penalty provision (25.239M)"
+    },
+    {
+      "path": "balanco_itr_recente.provisoes_contingencias_cpc25_mi",
+      "expected": 7602.34,
+      "rel_tol": 0.005,
+      "note": "Total CPC 25 provisions 2.01.06 + 2.02.04 = 7,602.34M (includes Outras Provisões 1,737.87M)"
+    },
+    {
+      "path": "historico_anual.2025.fcff_contabil_com_ifrs16_mi",
+      "expected": 12783.62,
+      "rel_tol": 0.01,
+      "note": "FCO 20,717.40 + Juros Pagos FCO 2,308.76*(1-0.34) - CapEx 9,457.56 = 12,783.62M; CVM DFC bundles debt and leases in 6.01.02.11 and 6.03.01"
+    }
+  ],
+  "cvm_invariants": [
+    {
+      "name": "ifrs16_lease_positive",
+      "path": "balanco_itr_recente.passivo_arrendamento_ifrs16_total_mi",
+      "op": "gt",
+      "value": 0
+    },
+    {
+      "name": "2024_roe_available",
+      "path": "historico_anual.2024.roe_contabil_pct",
+      "op": "not_none"
+    },
+    {
+      "name": "no_double_subtract_fco_interest",
+      "path": "historico_anual.2025.fcff_contabil_ex_ifrs16_mi",
+      "op": "gt",
+      "value": 5000.0,
+      "note": "Prevents double-subtracting 6.01.02.11 interest already deducted inside 6.01 FCO and deducting all of 6.03.01 debt+lease principal"
+    }
+  ],
+  "pdf_assertions": {
+    "expect_pdf_found": true,
+    "max_matched_pdfs": 1,
+    "required_facts": [
+      { "name": "EBITDA", "pattern": "ebitda", "required": true },
+      { "name": "Capex", "pattern": "capex", "required": true },
+      { "name": "Fluxo de Caixa", "pattern": "fluxo\\s+de\\s+caixa", "required": true },
+      { "name": "ARPU", "pattern": "\\barpu\\b", "required": true },
+      { "name": "Divida Liquida", "pattern": "d[íi]vida\\s+l[íi]quida", "required": true },
+      { "name": "FTTH / 5G", "pattern": "\\bftth\\b|\\b5g\\b", "required": true }
+    ],
+    "max_pdf_chars": 35000,
+    "max_truncated_slices": 0
+  },
+  "markdown_assertions": {
+    "must_contain": ["DÍVIDA LÍQUIDA EX-IFRS 16", "Passivo de Arrendamento (IFRS 16)"],
+    "must_not_contain": [],
+    "max_cvm_chars": 7000
+  },
+  "notes": "Telecom DCF with IFRS 16 lease purge. Currently tests PDF slicer failure (0 slices) on space-padded layout."
+}
