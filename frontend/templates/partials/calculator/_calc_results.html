@@ -1,15 +1,37 @@
-<template x-if="!ocultarResultados">
+{# ── Placeholder enquanto calcula / sem resultado ─────────────────────────── #}
+<template x-if="!ocultarResultados && !resultado && !erroCalculo">
+  <div
+    class="bg-slate-800/80 text-slate-300 rounded-2xl p-8 flex flex-col items-center justify-center text-center flex-grow shadow-lg border border-slate-700"
+  >
+    <template x-if="calculando">
+      <div class="flex flex-col items-center gap-3">
+        <span
+          class="animate-spin inline-block w-8 h-8 border-2 border-indigo-400 border-t-transparent rounded-full"
+        ></span>
+        <p class="text-sm font-semibold text-slate-300">
+          Calculando valuation no motor Python...
+        </p>
+      </div>
+    </template>
+    <template x-if="!calculando">
+      <p class="text-sm text-slate-400">
+        Preencha as premissas ao lado para calcular o valuation.
+      </p>
+    </template>
+  </div>
+</template>
+
+{# ── Resultados SSOT do Backend ───────────────────────────────────────────── #}
+<template x-if="!ocultarResultados && resultado">
   <div class="flex flex-col gap-6 flex-grow">
-    {# ── Per-ticker verdict cards ────────────────────────────────────────────
-    #}
-	<template x-for="(res, i) in resultadosList" :key="i">
+    {# ── Per-ticker verdict cards ─────────────────────────────────────────── #}
+    <template x-for="(res, i) in resultadosList" :key="i">
       <div
         :class="`p-5 rounded-2xl shadow-lg border ${res.status.bg} ${res.status.border}`"
       >
         <div
           class="flex flex-col lg:flex-row justify-between items-stretch lg:items-center gap-6"
         >
-          {# Verdict text #}
           <div>
             <p class="text-sm font-bold uppercase tracking-wide text-slate-400">
               Veredito —
@@ -21,9 +43,7 @@
             ></h2>
           </div>
 
-          {# Price pills wrapper (Garante 2 colunas no mobile, linha no desktop) #}
           <div class="grid grid-cols-2 sm:flex sm:items-center gap-3 flex-grow lg:flex-grow-0">
-            {# Current price #}
             <div class="text-center bg-slate-900/40 sm:bg-transparent p-3 sm:p-0 rounded-xl border border-slate-700/40 sm:border-0 flex-1 sm:flex-none">
               <p class="text-[10px] font-bold text-slate-500 uppercase">
                 Atual
@@ -33,10 +53,9 @@
                 x-text="formatMoney(res.precoAtual)"
               ></p>
             </div>
-            
+
             <div class="hidden sm:block w-px h-8 bg-slate-600/50"></div>
-            
-            {# Fair price #}
+
             <div class="text-center bg-slate-900/40 sm:bg-transparent p-3 sm:p-0 rounded-xl border border-slate-700/40 sm:border-0 flex-1 sm:flex-none">
               <p class="text-[10px] font-bold text-slate-500 uppercase">
                 Preço Justo
@@ -46,10 +65,9 @@
                 x-text="formatMoney(res.precoJusto)"
               ></p>
             </div>
-            
+
             <div class="hidden sm:block w-px h-8 bg-slate-600/50"></div>
-            
-            {# Ceiling price #}
+
             <div class="text-center bg-slate-900/40 sm:bg-transparent p-3 sm:p-0 rounded-xl border border-slate-700/40 sm:border-0 flex-1 sm:flex-none">
               <p class="text-[10px] font-bold text-slate-500 uppercase">
                 Preço Teto
@@ -59,10 +77,9 @@
                 x-text="formatMoney(res.precoTeto)"
               ></p>
             </div>
-            
+
             <div class="hidden sm:block w-px h-8 bg-slate-600/50"></div>
-            
-            {# Real margin vs ceiling #}
+
             <div class="text-center bg-slate-900/40 sm:bg-transparent p-3 sm:p-0 rounded-xl border border-slate-700/40 sm:border-0 flex-1 sm:flex-none min-w-[60px]">
               <p class="text-[10px] font-bold text-slate-500 uppercase">
                 Margem
@@ -78,86 +95,136 @@
       </div>
     </template>
 
-    {# ── 9-Steps summary (Modo DCF Tradicional: Infra / Concessões / Indústria) ── #}
-    <template x-if="modeloAtual === 'dcf_fcff' || (!modeloAtual && !detalhesValuation)">
+    {# ── Alertas e Ajustes de Guardrails Quantitativos ────────────────────── #}
+    <template x-if="resultado.guardrails && ((resultado.guardrails.ajustes && resultado.guardrails.ajustes.length > 0) || (resultado.guardrails.alertas && resultado.guardrails.alertas.length > 0))">
+      <div class="bg-amber-950/30 border border-amber-700/40 p-4 rounded-2xl space-y-2">
+        <p class="text-xs font-bold uppercase tracking-wider text-amber-400">
+          Guardrails Quantitativos Aplicados
+        </p>
+        <template x-for="(aj, idx) in (resultado.guardrails.ajustes || [])" :key="'aj-' + idx">
+          <div class="text-xs text-amber-200 flex flex-wrap items-center gap-1.5">
+            <span class="font-mono font-bold text-amber-300" x-text="aj.campo"></span>:
+            <span class="line-through text-slate-400" x-text="aj.valor_informado"></span>
+            <span>&rarr;</span>
+            <span class="font-mono font-bold text-white" x-text="aj.valor_aplicado"></span>
+            <span class="text-slate-300" x-text="'(' + aj.motivo + ')'"></span>
+          </div>
+        </template>
+        <template x-for="(al, idx) in (resultado.guardrails.alertas || [])" :key="'al-' + idx">
+          <p class="text-xs text-amber-300" x-text="'• ' + al"></p>
+        </template>
+      </div>
+    </template>
+
+    {# ── Alertas de Coerência de Crescimento ──────────────────────────────── #}
+    <template x-if="resultado.growth_validation && (resultado.growth_validation.alerta_base || resultado.growth_validation.mensagem_coerencia)">
+      <div class="bg-slate-800/90 border border-slate-700 p-4 rounded-2xl space-y-1.5 text-xs">
+        <p class="font-bold uppercase tracking-wider text-slate-400">
+          Validação de Crescimento
+        </p>
+        <template x-if="resultado.growth_validation.mensagem_coerencia">
+          <p
+            :class="resultado.growth_validation.status_coerencia === 'alerta_aceleracao' ? 'text-amber-300' : 'text-emerald-300'"
+            x-text="resultado.growth_validation.mensagem_coerencia"
+          ></p>
+        </template>
+        <template x-if="resultado.growth_validation.alerta_base">
+          <p class="text-amber-300" x-text="resultado.growth_validation.alerta_base"></p>
+        </template>
+      </div>
+    </template>
+
+    {# ── 9-Steps summary (DCF por FCFF) ───────────────────────────────────── #}
+    <template x-if="resultado.modelo === 'dcf_fcff' && resultado.detalhes?.modelo === 'dcf_fcff'">
       <div class="bg-slate-800 p-6 rounded-2xl shadow-lg border border-slate-700">
-        <h3 class="text-lg font-bold text-white mb-6">O Cálculo dos 9 Passos (DCF por FCFF)</h3>
+        <h3 class="text-lg font-bold text-white mb-6" x-text="resultado.detalhes.modelo_utilizado || 'O Cálculo dos 9 Passos (DCF por FCFF)'"></h3>
 
         <div class="space-y-4">
-          {# Passos 1–2 and 3–5 #}
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div class="bg-slate-900 p-4 rounded-lg border border-slate-700">
               <p class="text-xs font-bold text-slate-500">Passos 1 e 2</p>
               <p class="text-sm font-medium text-slate-300 mt-1">
-                FCLF Inicial:
+                FCLF Inicial Efetivo:
                 <span
                   class="font-mono text-white"
-                  x-text="'R$ ' + formatNum(fclf)"
+                  x-text="'R$ ' + formatNum(resultado.detalhes.fclf_inicial_efetivo) + ' Mi'"
                 ></span>
               </p>
               <p class="text-sm font-medium text-slate-300">
                 Período:
                 <span
                   class="font-mono text-white"
-                  x-text="anosProjecao + ' Anos'"
+                  x-text="(resultado.projecoes?.length || 0) + ' Anos'"
                 ></span>
               </p>
             </div>
             <div class="bg-slate-900 p-4 rounded-lg border border-slate-700">
               <p class="text-xs font-bold text-slate-500">Passos 3, 4 e 5</p>
               <p class="text-sm font-medium text-slate-300 mt-1">
-                WACC:
-                <span class="font-mono text-white" x-text="wacc + '%'"></span>
+                WACC Efetivo:
+                <span class="font-mono text-white" x-text="resultado.taxa_desconto_efetiva + '%'"></span>
               </p>
               <p class="text-sm font-medium text-slate-300">
                 Σ Valor Presente:
                 <span
                   class="font-mono font-bold text-blue-400"
-                  x-text="'R$ ' + formatNum(resultados.somaPV)"
+                  x-text="'R$ ' + formatNum(resultado.detalhes.soma_pv_fluxos) + ' Mi'"
                 ></span>
               </p>
             </div>
           </div>
 
-          {# Passo 6: Valor Terminal #}
           <div
-            class="bg-indigo-900/30 p-4 rounded-lg border border-indigo-500/30"
+            class="bg-indigo-900/30 p-4 rounded-lg border border-indigo-500/30 space-y-1"
           >
             <p class="text-xs font-bold text-indigo-400">
               Passo 6: Valor Terminal (A partir do Ano
-              <span x-text="anosProjecao + 1"></span>)
+              <span x-text="(resultado.projecoes?.length || 0) + 1"></span>)
             </p>
             <div
               class="flex flex-col sm:flex-row justify-between mt-1 text-sm text-indigo-200"
             >
               <p>
-                Valor Terminal Bruto: R$
-                <span x-text="formatNum(resultados.valorTerminal)"></span>
+                Valor Terminal Bruto:
+                <span class="font-mono" x-text="'R$ ' + formatNum(resultado.detalhes.terminal.valor_terminal_bruto) + ' Mi'"></span>
               </p>
               <p class="font-bold text-indigo-300">
                 VP Terminal:
                 <span
                   class="font-mono text-indigo-400"
-                  x-text="'R$ ' + formatNum(resultados.vpTerminal)"
+                  x-text="'R$ ' + formatNum(resultado.detalhes.terminal.vp_terminal) + ' Mi'"
                 ></span>
               </p>
             </div>
+            <template x-if="resultado.detalhes.terminal.fator_anuidade_finita !== null && resultado.detalhes.terminal.fator_anuidade_finita !== undefined">
+              <p class="text-xs text-indigo-300/80 font-mono">
+                Concessão Finita — Fator Anuidade: <span x-text="resultado.detalhes.terminal.fator_anuidade_finita.toFixed(4)"></span>
+                <template x-if="resultado.detalhes.terminal.vp_rab_indenizavel_em_t_mi > 0">
+                  <span> | VP RAB Indenizável: R$ <span x-text="formatNum(resultado.detalhes.terminal.vp_rab_indenizavel_em_t_mi)"></span> Mi</span>
+                </template>
+              </p>
+            </template>
           </div>
 
-          {# Passo 7: Enterprise Value #}
           <div
             class="bg-slate-900 p-4 rounded-lg border border-slate-700 flex justify-between items-center"
           >
-            <p class="text-xs font-bold text-slate-500">
-              Passo 7: Enterprise Value
-            </p>
+            <div>
+              <p class="text-xs font-bold text-slate-500">
+                Passo 7: Enterprise Value
+              </p>
+              <template x-if="resultado.detalhes.provisao_queima_caixa > 0">
+                <p class="text-[11px] text-amber-400">
+                  Provisão Queima CapEx: -R$ <span x-text="formatNum(resultado.detalhes.provisao_queima_caixa)"></span> Mi
+                </p>
+              </template>
+            </div>
             <p
               class="text-lg font-black font-mono text-white"
-              x-text="'R$ ' + formatNum(resultados.ev)"
+              x-text="'R$ ' + formatNum(resultado.detalhes.enterprise_value) + ' Mi'"
             ></p>
           </div>
 
-          {# Passo 8: Equity Value / Preço Justo — shared result #}
           <div
             class="bg-slate-900 p-4 rounded-lg border border-slate-700 flex justify-between items-center"
           >
@@ -166,15 +233,15 @@
                 Passo 8: Equity Value e Preço Justo
               </p>
               <p class="text-xs text-slate-400">
-                EV - Dívida Dividido pelas Ações
+                Equity Value: R$ <span x-text="formatNum(resultado.detalhes.equity_value)"></span> Mi
+                (Dívida Ajustada: R$ <span x-text="formatNum(resultado.detalhes.divida.divida_total_ajustada)"></span> Mi)
               </p>
             </div>
             <p class="text-lg font-black font-mono text-white">
-              <span x-text="formatMoney(resultados.precoJusto)"></span>/ação
+              <span x-text="formatMoney(resultado.preco_justo)"></span>/ação
             </p>
           </div>
 
-          {# Passo 9: Preço Teto — shared result #}
           <div
             class="bg-emerald-900/30 p-4 rounded-lg border border-emerald-500/30 flex justify-between items-center"
           >
@@ -185,104 +252,112 @@
                 Passo 9: Preço Teto
               </p>
               <p class="text-xs text-emerald-400/80">
-                Com <span x-text="margemSeguranca"></span>% de Margem
+                Com <span x-text="resultado.margem_seguranca"></span>% de Margem
               </p>
             </div>
             <p
               class="text-xl font-black font-mono text-emerald-400"
-              x-text="formatMoney(resultados.precoTeto)"
+              x-text="formatMoney(resultado.preco_teto)"
             ></p>
           </div>
         </div>
       </div>
     </template>
 
-    {# ── Painel Especializado: Bancos e Seguradoras (Gordon & DDM) ─────────── #}
-    <template x-if="modeloAtual === 'gordon_ddm'">
+    {# ── Painel Especializado: Bancos e Seguradoras (Gordon & DDM) ────────── #}
+    <template x-if="resultado.modelo === 'gordon_ddm' && resultado.detalhes?.modelo === 'gordon_ddm'">
       <div class="bg-slate-800 p-6 rounded-2xl shadow-lg border border-slate-700 space-y-5">
         <div class="flex items-center justify-between border-b border-slate-700 pb-3">
           <div>
             <span class="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-              Setor Financeiro & Seguros
+              Setor Financeiro &amp; Seguros
             </span>
-            <h3 class="text-lg font-bold text-white mt-1">Modelo de Gordon Growth & DDM</h3>
+            <h3 class="text-lg font-bold text-white mt-1" x-text="resultado.detalhes.modelo_utilizado"></h3>
           </div>
           <span class="text-xs font-mono text-slate-400">P/VP Justo e Fluxo ao Acionista</span>
         </div>
 
-        {# Grid com métricas chave do banco/seguradora #}
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <div class="bg-slate-900 p-3.5 rounded-xl border border-slate-700">
             <p class="text-[10px] uppercase font-bold text-slate-400">VPA</p>
-            <p class="text-lg font-black text-white font-mono mt-0.5" x-text="formatMoney(vpa)"></p>
+            <p class="text-lg font-black text-white font-mono mt-0.5" x-text="formatMoney(resultado.detalhes.vpa)"></p>
             <p class="text-[10px] text-slate-500">Patrimônio por Ação</p>
           </div>
           <div class="bg-slate-900 p-3.5 rounded-xl border border-slate-700">
             <p class="text-[10px] uppercase font-bold text-slate-400">ROE Adotado</p>
-            <p class="text-lg font-black text-emerald-400 font-mono mt-0.5" x-text="roe + '%'"></p>
+            <p class="text-lg font-black text-emerald-400 font-mono mt-0.5" x-text="resultado.detalhes.roe_adotado_pct + '%'"></p>
             <p class="text-[10px] text-slate-500">Rentabilidade sobre PL</p>
           </div>
           <div class="bg-slate-900 p-3.5 rounded-xl border border-slate-700">
             <p class="text-[10px] uppercase font-bold text-slate-400">Custo Capital (Ke)</p>
-            <p class="text-lg font-black text-blue-400 font-mono mt-0.5" x-text="wacc + '%'"></p>
+            <p class="text-lg font-black text-blue-400 font-mono mt-0.5" x-text="resultado.detalhes.ke_adotado_pct + '%'"></p>
             <p class="text-[10px] text-slate-500">Retorno Exigido (CAPM)</p>
           </div>
           <div class="bg-slate-900 p-3.5 rounded-xl border border-slate-700">
             <p class="text-[10px] uppercase font-bold text-slate-400">P/VP Justo Teórico</p>
-            <p class="text-lg font-black text-indigo-400 font-mono mt-0.5" x-text="(resultados.pVpJusto ? resultados.pVpJusto.toFixed(3) : '0.000') + 'x'"></p>
+            <p class="text-lg font-black text-indigo-400 font-mono mt-0.5" x-text="resultado.detalhes.p_vp_justo_gordon.toFixed(3) + 'x'"></p>
             <p class="text-[10px] text-slate-500">(ROE - g) / (Ke - g)</p>
           </div>
         </div>
 
-        {# Explicação do Modelo de Gordon #}
-        <div class="bg-slate-900/90 p-4 rounded-xl border border-slate-700/80">
-          <p class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Fundamento da Avaliação Bancária</p>
-          <p class="text-xs text-slate-300 leading-relaxed">
-            Em instituições financeiras, depósitos e captações não configuram endividamento convencional, e a geração de caixa real para o acionista é ditada pelos limites do Índice de Basileia. O valor justo reflete a capacidade do banco de sustentar um <strong>ROE superior ao seu Custo de Oportunidade (Ke)</strong>, distribuindo dividendos sem comprometer o balanço.
-          </p>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+          <div class="bg-slate-900/70 p-3 rounded-lg border border-slate-700/70">
+            <span class="text-slate-400 block">DPA Ano Base</span>
+            <span class="font-mono font-bold text-white" x-text="formatMoney(resultado.detalhes.dpa_ano_base)"></span>
+          </div>
+          <div class="bg-slate-900/70 p-3 rounded-lg border border-slate-700/70">
+            <span class="text-slate-400 block">Payout Efetivo</span>
+            <span class="font-mono font-bold text-white" x-text="resultado.detalhes.payout_sustentavel_pct + '%'"></span>
+          </div>
+          <div class="bg-slate-900/70 p-3 rounded-lg border border-slate-700/70">
+            <span class="text-slate-400 block">P/L Justo Implícito</span>
+            <span class="font-mono font-bold text-white" x-text="resultado.detalhes.p_l_justo_implicito !== null ? resultado.detalhes.p_l_justo_implicito + 'x' : '-'"></span>
+          </div>
+          <div class="bg-slate-900/70 p-3 rounded-lg border border-slate-700/70">
+            <span class="text-slate-400 block">DY Justo Implícito</span>
+            <span class="font-mono font-bold text-white" x-text="resultado.detalhes.dividend_yield_justo_pct !== null ? resultado.detalhes.dividend_yield_justo_pct + '%' : '-'"></span>
+          </div>
         </div>
       </div>
     </template>
 
-    {# ── Painel Especializado: Holdings (SOTP / Soma das Partes) ─────────────── #}
-    <template x-if="modeloAtual === 'sotp_holding'">
+    {# ── Painel Especializado: Holdings (SOTP / Soma das Partes) ──────────── #}
+    <template x-if="resultado.modelo === 'sotp_holding' && resultado.detalhes?.modelo === 'sotp_holding'">
       <div class="bg-slate-800 p-6 rounded-2xl shadow-lg border border-slate-700 space-y-5">
         <div class="flex items-center justify-between border-b border-slate-700 pb-3">
           <div>
             <span class="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
               Estrutura de Holding
             </span>
-            <h3 class="text-lg font-bold text-white mt-1">Soma das Partes (SOTP Intrínseco & Mercado)</h3>
+            <h3 class="text-lg font-bold text-white mt-1" x-text="resultado.detalhes.modelo_utilizado"></h3>
           </div>
           <span class="text-xs font-mono text-slate-400">Proteção contra Cotações Infladas</span>
         </div>
 
-        {# Resumo do NAV e Desconto #}
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <div class="bg-slate-900 p-3.5 rounded-xl border border-slate-700">
             <p class="text-[10px] uppercase font-bold text-slate-400">NAV Intrínseco Bruto</p>
-            <p class="text-base font-black text-emerald-400 font-mono mt-0.5" x-text="'R$ ' + formatNum(resultados.navIntrinsecoBruto) + ' Mi'"></p>
+            <p class="text-base font-black text-emerald-400 font-mono mt-0.5" x-text="'R$ ' + formatNum(resultado.detalhes.total_intrinseco_bruto_mi) + ' Mi'"></p>
             <p class="text-[10px] text-slate-500">Valor Justo das Investidas</p>
           </div>
           <div class="bg-slate-900 p-3.5 rounded-xl border border-slate-700">
             <p class="text-[10px] uppercase font-bold text-slate-400">NAV Mercado Bruto</p>
-            <p class="text-base font-black text-slate-300 font-mono mt-0.5" x-text="'R$ ' + formatNum(resultados.navMercadoBruto) + ' Mi'"></p>
+            <p class="text-base font-black text-slate-300 font-mono mt-0.5" x-text="'R$ ' + formatNum(resultado.detalhes.total_mercado_bruto_mi) + ' Mi'"></p>
             <p class="text-[10px] text-slate-500">Cotação em Tela na B3</p>
           </div>
           <div class="bg-slate-900 p-3.5 rounded-xl border border-slate-700">
             <p class="text-[10px] uppercase font-bold text-slate-400">Dívida da Holding</p>
-            <p class="text-base font-black text-red-400 font-mono mt-0.5" x-text="'R$ ' + formatNum(dividaLiquida) + ' Mi'"></p>
-            <p class="text-[10px] text-slate-500">Debêntures menos Caixa</p>
+            <p class="text-base font-black text-red-400 font-mono mt-0.5" x-text="'R$ ' + formatNum(resultado.detalhes.divida_liquida_holding_mi) + ' Mi'"></p>
+            <p class="text-[10px] text-slate-500">VP Desp. Adm: R$ <span x-text="formatNum(resultado.detalhes.vp_despesas_adm_holding_mi)"></span> Mi</p>
           </div>
           <div class="bg-slate-900 p-3.5 rounded-xl border border-slate-700">
-            <p class="text-[10px] uppercase font-bold text-slate-400">Desconto de Holding</p>
-            <p class="text-base font-black text-indigo-400 font-mono mt-0.5" x-text="descontoHolding + '%'"></p>
-            <p class="text-[10px] text-slate-500">Margem Estrutural</p>
+            <p class="text-[10px] uppercase font-bold text-slate-400">Desconto Residual</p>
+            <p class="text-base font-black text-indigo-400 font-mono mt-0.5" x-text="resultado.detalhes.desconto_holding_residual_intrinseco_pct + '%'"></p>
+            <p class="text-[10px] text-slate-500">Nominal: <span x-text="resultado.detalhes.desconto_holding_adotado_pct"></span>%</p>
           </div>
         </div>
 
-        {# Tabela de Participações Reativa #}
-        <template x-if="participacoes && participacoes.length > 0">
+        <template x-if="resultado.detalhes.participacoes && resultado.detalhes.participacoes.length > 0">
           <div class="overflow-x-auto rounded-xl border border-slate-700">
             <table class="w-full text-xs text-left text-slate-300">
               <thead class="bg-slate-900 text-slate-400 text-[10px] uppercase">
@@ -296,14 +371,14 @@
                 </tr>
               </thead>
               <tbody class="divide-y divide-slate-800 bg-slate-900/50">
-                <template x-for="(part, idx) in participacoes" :key="idx">
+                <template x-for="(part, idx) in resultado.detalhes.participacoes" :key="idx">
                   <tr class="hover:bg-slate-800/60 transition-colors">
                     <td class="px-3 py-2 font-medium text-white" x-text="part.nome"></td>
                     <td class="px-3 py-2 font-mono text-slate-400" x-text="part.ticker"></td>
-                    <td class="px-3 py-2 font-mono text-right" x-text="formatNum(part.quantidade_acoes_mi || part.quantidade_acoes)"></td>
+                    <td class="px-3 py-2 font-mono text-right" x-text="formatNum(part.quantidade_acoes_mi)"></td>
                     <td class="px-3 py-2 font-mono text-right text-slate-400" x-text="formatMoney(part.preco_mercado)"></td>
-                    <td class="px-3 py-2 font-mono text-right font-bold text-emerald-400" x-text="formatMoney(part.preco_justo_intrinseco || part.preco_mercado)"></td>
-                    <td class="px-3 py-2 font-mono text-right font-bold text-white" x-text="'R$ ' + formatNum((part.quantidade_acoes_mi || part.quantidade_acoes) * (part.preco_justo_intrinseco || part.preco_mercado))"></td>
+                    <td class="px-3 py-2 font-mono text-right font-bold text-emerald-400" x-text="formatMoney(part.preco_justo_intrinseco)"></td>
+                    <td class="px-3 py-2 font-mono text-right font-bold text-white" x-text="'R$ ' + formatNum(part.valor_intrinseco_bruto_mi)"></td>
                   </tr>
                 </template>
               </tbody>
@@ -313,47 +388,46 @@
       </div>
     </template>
 
-    {# ── Painel Especializado: Saúde Suplementar (Regulação ANS) ─────────────── #}
-    <template x-if="modeloAtual === 'saude_ans'">
+    {# ── Painel Especializado: Saúde Suplementar (Regulação ANS) ───────────── #}
+    <template x-if="resultado.modelo === 'saude_ans' && resultado.detalhes?.modelo === 'saude_ans'">
       <div class="bg-slate-800 p-6 rounded-2xl shadow-lg border border-slate-700 space-y-5">
         <div class="flex items-center justify-between border-b border-slate-700 pb-3">
           <div>
             <span class="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-rose-500/20 text-rose-300 border border-rose-500/30">
               Saúde Suplementar
             </span>
-            <h3 class="text-lg font-bold text-white mt-1">Operadora Regulada: DDM com Margem ANS (RN 569/2022)</h3>
+            <h3 class="text-lg font-bold text-white mt-1" x-text="resultado.detalhes.modelo_utilizado"></h3>
           </div>
-          <span class="text-xs font-mono text-slate-400">Sinistralidade & Solvência</span>
+          <span class="text-xs font-mono text-slate-400">Sinistralidade &amp; Solvência</span>
         </div>
 
-        {# Grid com métricas de saúde #}
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <div class="bg-slate-900 p-3.5 rounded-xl border border-slate-700">
             <p class="text-[10px] uppercase font-bold text-slate-400">Sinistralidade (MLR)</p>
-            <p class="text-lg font-black text-rose-400 font-mono mt-0.5" x-text="sinistralidadeMlr + '%'"></p>
+            <p class="text-lg font-black text-rose-400 font-mono mt-0.5" x-text="resultado.detalhes.sinistralidade_mlr_pct + '%'"></p>
             <p class="text-[10px] text-slate-500">Eventos / Contraprestações</p>
           </div>
           <div class="bg-slate-900 p-3.5 rounded-xl border border-slate-700">
             <p class="text-[10px] uppercase font-bold text-slate-400">Receita Líquida</p>
-            <p class="text-lg font-black text-white font-mono mt-0.5" x-text="'R$ ' + formatNum(receitaLiquida) + ' Mi'"></p>
-            <p class="text-[10px] text-slate-500">Carteira de Beneficiários</p>
+            <p class="text-lg font-black text-white font-mono mt-0.5" x-text="'R$ ' + formatNum(resultado.detalhes.receita_liquida_mi) + ' Mi'"></p>
+            <p class="text-[10px] text-slate-500">Lucro Distribuível: R$ <span x-text="formatNum(resultado.detalhes.lucro_distribuivel_mi)"></span> Mi</p>
           </div>
           <div class="bg-slate-900 p-3.5 rounded-xl border border-slate-700">
             <p class="text-[10px] uppercase font-bold text-slate-400">Retenção Solvência ANS</p>
-            <p class="text-lg font-black text-amber-400 font-mono mt-0.5" x-text="'R$ ' + formatNum(resultados.retencaoSolvenciaAns) + ' Mi'"></p>
-            <p class="text-[10px] text-slate-500">Fator k = <span x-text="retencaoAns"></span>% (ΔReceita * k)</p>
+            <p class="text-lg font-black text-amber-400 font-mono mt-0.5" x-text="'R$ ' + formatNum(resultado.detalhes.retencao_reserva_solvencia_ans_mi, 2) + ' Mi'"></p>
+            <p class="text-[10px] text-slate-500">Fator k = <span x-text="resultado.detalhes.fator_capital_ans_k_pct"></span>%</p>
           </div>
           <div class="bg-slate-900 p-3.5 rounded-xl border border-slate-700">
-            <p class="text-[10px] uppercase font-bold text-slate-400">Dívida Líquida</p>
-            <p class="text-lg font-black text-slate-300 font-mono mt-0.5" x-text="'R$ ' + formatNum(dividaLiquida) + ' Mi'"></p>
-            <p class="text-[10px] text-slate-500">Dívida da Operadora</p>
+            <p class="text-[10px] uppercase font-bold text-slate-400">Res. Financ. Líq.</p>
+            <p class="text-lg font-black text-slate-200 font-mono mt-0.5" x-text="'R$ ' + formatNum(resultado.detalhes.resultado_financeiro_liquido_mi) + ' Mi'"></p>
+            <p class="text-[10px] text-slate-500">Float: <span x-text="formatNum(resultado.detalhes.ganhos_float_mi)"></span> | Juros: <span x-text="formatNum(resultado.detalhes.despesas_juros_fixa_mi)"></span></p>
           </div>
         </div>
       </div>
     </template>
 
-    {# ── Métricas Previdenciárias de Décio Bazin ── #}
-    <template x-if="resultados.dpaBazin > 0 || (detalhesValuation && detalhesValuation.metrica_bazin)">
+    {# ── Métricas Previdenciárias de Décio Bazin ──────────────────────────── #}
+    <template x-if="resultado.bazin">
       <div class="bg-slate-800 p-6 rounded-2xl shadow-lg border border-indigo-500/40 relative overflow-hidden">
         <div class="flex items-center justify-between mb-4 border-b border-slate-700 pb-2">
           <div class="flex items-center gap-2">
@@ -361,51 +435,51 @@
               Método Previdenciário
             </span>
             <h3 class="text-sm font-bold text-white uppercase tracking-wider">
-              Métricas de Décio Bazin & Yield-on-Cost Reativo
+              Métricas de Décio Bazin &amp; Yield-on-Cost
             </h3>
           </div>
-          <span class="text-xs text-slate-400 font-mono" x-text="'DPA Ref: ' + formatMoney(resultados.dpaBazin || (detalhesValuation?.metrica_bazin?.dpa_projetado))"></span>
+          <span class="text-xs text-slate-400 font-mono" x-text="'DPA Líq: ' + formatMoney(resultado.bazin.dpa_liquido)"></span>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div class="bg-slate-900/80 p-4 rounded-xl border border-slate-700">
             <p class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Teto Bazin (6% a.a.)</p>
-            <p class="text-xl font-black text-emerald-400 font-mono mt-1" x-text="formatMoney(resultados.tetoBazin6 || detalhesValuation?.metrica_bazin?.preco_teto_bazin_6pct)"></p>
+            <p class="text-xl font-black text-emerald-400 font-mono mt-1" x-text="formatMoney(resultado.bazin.preco_teto_bazin_6pct)"></p>
             <p class="text-[10px] text-slate-500 mt-1">Margem mínima clássica</p>
           </div>
 
           <div class="bg-slate-900/80 p-4 rounded-xl border border-slate-700">
             <p class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Teto Bazin (8% a.a.)</p>
-            <p class="text-xl font-black text-blue-400 font-mono mt-1" x-text="formatMoney(resultados.tetoBazin8 || detalhesValuation?.metrica_bazin?.preco_teto_bazin_8pct)"></p>
+            <p class="text-xl font-black text-blue-400 font-mono mt-1" x-text="formatMoney(resultado.bazin.preco_teto_bazin_8pct)"></p>
             <p class="text-[10px] text-slate-500 mt-1">Margem exigente (Selic alta)</p>
           </div>
 
           <div class="bg-slate-900/80 p-4 rounded-xl border border-slate-700">
             <p class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">YoC no Preço Teto</p>
-            <p class="text-xl font-black text-indigo-400 font-mono mt-1" x-text="(resultados.yocNoTeto > 0 ? resultados.yocNoTeto.toFixed(2) : (detalhesValuation?.metrica_bazin?.yield_on_cost_no_preco_teto_modelo || 0).toFixed(2)) + '%'"></p>
+            <p class="text-xl font-black text-indigo-400 font-mono mt-1" x-text="resultado.bazin.yield_on_cost_no_preco_teto_modelo.toFixed(2) + '%'"></p>
             <p class="text-[10px] text-slate-500 mt-1">Yield inicial no Preço Teto</p>
           </div>
         </div>
       </div>
     </template>
 
-    {# ── Comparativo de Cenários Estruturados (quando disponíveis no JSON) ── #}
-    <template x-if="detalhesValuation && detalhesValuation.cenarios">
+    {# ── Comparativo de Cenários Estruturados ─────────────────────────────── #}
+    <template x-if="resultado.cenarios && resultado.cenarios.length > 0">
       <div class="bg-slate-800 p-6 rounded-2xl shadow-lg border border-slate-700">
         <h3 class="text-sm font-bold text-slate-400 uppercase tracking-wider mb-4 border-b border-slate-700 pb-2">
           Comparativo de Cenários do Valuation
         </h3>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <template x-for="(cen, chave) in detalhesValuation.cenarios" :key="chave">
+          <template x-for="cen in resultado.cenarios" :key="cen.nome">
             <div class="bg-slate-900 p-4 rounded-xl border border-slate-700 flex flex-col justify-between">
               <div>
-                <p class="text-xs font-bold uppercase tracking-wider text-slate-400" x-text="chave.replace('_', ' ')"></p>
+                <p class="text-xs font-bold uppercase tracking-wider text-slate-400" x-text="cen.nome.replace(/_/g, ' ')"></p>
                 <p class="text-xs text-slate-500 mt-0.5" x-text="cen.descricao"></p>
               </div>
               <div class="flex items-center justify-between mt-4 pt-3 border-t border-slate-800">
                 <div>
                   <span class="text-[10px] uppercase font-bold text-slate-500">Preço Justo</span>
-                  <p class="text-base font-black text-white font-mono" x-text="formatMoney(cen.preco_justo || cen.preco_com_desconto)"></p>
+                  <p class="text-base font-black text-white font-mono" x-text="formatMoney(cen.preco_justo)"></p>
                 </div>
                 <div class="text-right">
                   <span class="text-[10px] uppercase font-bold text-slate-500">Preço Teto</span>
@@ -418,46 +492,54 @@
       </div>
     </template>
 
-    {# ── Projection detail table (shared cash flows) ───────────────────────── #}
-    <div class="bg-slate-800 p-6 rounded-2xl shadow-lg border border-slate-700">
-      <h3
-        class="text-sm font-bold text-slate-400 uppercase tracking-wider mb-4 border-b border-slate-700 pb-2"
-      >
-        Detalhes da Projeção
-      </h3>
-      <div class="overflow-x-auto">
-        <table class="w-full text-sm text-left text-slate-300">
-          <thead class="bg-slate-900 text-slate-500 text-xs uppercase">
-            <tr>
-              <th class="px-4 py-3 rounded-tl-lg font-bold">Ano</th>
-              <th class="px-4 py-3 font-bold">Cresc. (%)</th>
-              <th class="px-4 py-3 font-bold" x-text="modeloAtual === 'saude_ans' ? 'Proventos Distribuíveis' : (modeloAtual === 'gordon_ddm' ? 'Proventos / DPA' : 'FCLF Projetado')"></th>
-              <th class="px-4 py-3 text-right rounded-tr-lg font-bold">
-                Valor Presente
-              </th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-slate-700/50">
-            <template x-for="p in resultados.projecoes" :key="p.ano">
-              <tr class="hover:bg-slate-700/50 transition-colors">
-                <td
-                  class="px-4 py-3 font-medium text-slate-200"
-                  x-text="'Ano ' + p.ano"
-                ></td>
-                <td class="px-4 py-3 text-slate-400" x-text="p.g + '%'"></td>
-                <td
-                  class="px-4 py-3 font-mono text-slate-300"
-                  x-text="'R$ ' + formatNum(p.fcf)"
-                ></td>
-                <td
-                  class="px-4 py-3 font-mono text-right font-semibold text-blue-400"
-                  x-text="'R$ ' + formatNum(p.vp)"
-                ></td>
+    {# ── Tabela de Projeções (quando disponível) ──────────────────────────── #}
+    <template x-if="resultado.projecoes && resultado.projecoes.length > 0">
+      <div class="bg-slate-800 p-6 rounded-2xl shadow-lg border border-slate-700">
+        <h3
+          class="text-sm font-bold text-slate-400 uppercase tracking-wider mb-4 border-b border-slate-700 pb-2"
+        >
+          Detalhes da Projeção
+        </h3>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-left text-slate-300">
+            <thead class="bg-slate-900 text-slate-500 text-xs uppercase">
+              <tr>
+                <th class="px-4 py-3 rounded-tl-lg font-bold">Ano</th>
+                <th class="px-4 py-3 font-bold">Cresc. (%)</th>
+                <th
+                  class="px-4 py-3 font-bold"
+                  x-text="resultado.modelo === 'saude_ans' ? 'DPA Distribuível' : (resultado.modelo === 'gordon_ddm' ? 'DPA Projetado' : 'FCLF Projetado (Mi)')"
+                ></th>
+                <th class="px-4 py-3 text-right rounded-tr-lg font-bold">
+                  Valor Presente
+                </th>
               </tr>
-            </template>
-          </tbody>
-        </table>
+            </thead>
+            <tbody class="divide-y divide-slate-700/50">
+              <template x-for="p in resultado.projecoes" :key="p.ano">
+                <tr class="hover:bg-slate-700/50 transition-colors">
+                  <td
+                    class="px-4 py-3 font-medium text-slate-200"
+                    x-text="'Ano ' + p.ano"
+                  ></td>
+                  <td
+                    class="px-4 py-3 text-slate-400"
+                    x-text="p.crescimento_pct.toFixed(2) + '%'"
+                  ></td>
+                  <td
+                    class="px-4 py-3 font-mono text-slate-300"
+                    x-text="(resultado.modelo === 'gordon_ddm' || resultado.modelo === 'saude_ans') ? formatMoney(p.fluxo_projetado) : ('R$ ' + formatNum(p.fluxo_projetado) + ' Mi')"
+                  ></td>
+                  <td
+                    class="px-4 py-3 font-mono text-right font-semibold text-blue-400"
+                    x-text="(resultado.modelo === 'gordon_ddm' || resultado.modelo === 'saude_ans') ? formatMoney(p.valor_presente) : ('R$ ' + formatNum(p.valor_presente) + ' Mi')"
+                  ></td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
       </div>
-    </div>
+    </template>
   </div>
 </template>

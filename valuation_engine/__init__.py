@@ -1,41 +1,206 @@
-"""Valuation Engine - Biblioteca de Valuation Fundamentalista para a B3.
+"""Valuation Engine - Biblioteca Modular SSOT de Valuation Fundamentalista para a B3.
+
 Engloba:
-- DCF por FCFF (Concessões, Saneamento, Energia, Indústria, Hospitais)
-- DDM & Gordon Growth (Bancos, Seguradoras e Bancassurance)
-- SOTP a Valor Intrínseco & Mercado (Holdings)
-- DDM Regulatório ANS (Operadoras de Saúde)
-- Métricas Previdenciárias de Décio Bazin (6% e 8% Yield-on-Cost)
+- Schemas Pydantic v2 (`valuation_engine.schemas`)
+- Registro de companhias e perfis setoriais (`valuation_engine.registry`)
+- Passos puros e composicionais (`valuation_engine.steps`)
+- Ingestão CVM DFP/ITR e fatiamento cirúrgico de PDFs (`valuation_engine.ingestion`)
+- Pipelines de validação (Modo Cego) e execução (`valuation_engine.pipelines`)
+- Roteamento determinístico (`valuation_engine.routing`)
+- I/O JSON canônico e dossiês em Modo Cego (`valuation_engine.io`)
 """
-from valuation_engine.bazin import calculate_bazin
-from valuation_engine.dcf import calculate_dcf, calculate_cagr, validate_growth_and_market_share
-from valuation_engine.ddm import calculate_financials_ddm
-from valuation_engine.sotp import calculate_sotp_holding
-from valuation_engine.saude import calculate_operadora_saude
-from valuation_engine.router import route_company
-from valuation_engine.export import save_valuation_json, print_dossier_summary
-from valuation_engine.cvm_fetcher import (
+
+from valuation_engine import ingestion, io, pipelines, registry, routing, schemas, steps
+from valuation_engine.ingestion import (
     fetch_cvm_accounting_data,
-    format_cvm_markdown_report,
-)
-from valuation_engine.pdf_slicer import (
+    prepare_company_dossier,
     slice_company_pdfs,
+)
+from valuation_engine.io import (
+    format_blind_dossier,
+    format_cvm_markdown,
     format_pdf_slices_markdown,
+    format_validation_report,
+    load_valuation_json,
+    save_valuation_json,
+)
+from valuation_engine.pipelines import (
+    run_dcf,
+    run_financials,
+    run_holding,
+    run_saude,
+    run_valuation,
+    validate_dcf,
+    validate_financials,
+    validate_holding,
+    validate_saude,
+    validate_valuation_request,
+)
+from valuation_engine.registry import (
+    COMPANY_REGISTRY,
+    SECTOR_RISK_PROFILES,
+    CompanyProfile,
+    SectorRiskProfile,
+    get_pdf_aliases,
+    get_sector_risk_profile,
+    lookup_company,
+    normalize_ticker_prefix,
+)
+from valuation_engine.routing import RouteDecision, route_company
+from valuation_engine.schemas import (
+    AuditMetadata,
+    BalanceSheetSnapshot,
+    BazinInput,
+    BazinResult,
+    BlindValuationRef,
+    CapitalStructure,
+    ConcessionConfig,
+    CvmAccountingDossier,
+    DCFDetails,
+    DCFHistoricalSummary,
+    DCFInput,
+    FCFFComponents,
+    FinancialsDetails,
+    FinancialsInput,
+    G1Decomposition,
+    GrowthContextInput,
+    GrowthValidationResult,
+    GuardrailAdjustment,
+    GuardrailReport,
+    HoldingDetails,
+    HoldingInput,
+    HoldingStakeInput,
+    IndividualHoldingSnapshot,
+    MarketShareDynamics,
+    ModelType,
+    PdfDocumentSlices,
+    PdfDossier,
+    PdfPageSlice,
+    PenaltyMode,
+    PeriodFinancials,
+    PreparedDossier,
+    ProjectionYear,
+    QuasiDebtInput,
+    QuasiDebtResult,
+    ResolvedStakeResult,
+    SaudeDetails,
+    SaudeInput,
+    ScenarioResult,
+    TelecomGuardrailInput,
+    TerminalValueResult,
+    ValidationOnlyResult,
+    ValuationDetails,
+    ValuationRequest,
+    ValuationResult,
+    WACCInput,
+    WACCResult,
+)
+from valuation_engine.steps import (
+    calculate_bazin,
+    calculate_cagr,
+    calculate_ke_capm,
+    calculate_wacc,
+    fisher_nominal_rate,
+    validate_growth_triangle,
+    validate_recency,
 )
 
 __all__ = [
-    "calculate_bazin",
-    "calculate_dcf",
-    "calculate_cagr",
-    "validate_growth_and_market_share",
-    "calculate_financials_ddm",
-    "calculate_sotp_holding",
-    "calculate_operadora_saude",
+    # Subpackages
+    "schemas",
+    "registry",
+    "steps",
+    "ingestion",
+    "pipelines",
+    "routing",
+    "io",
+    # Pipelines
+    "run_valuation",
+    "validate_valuation_request",
+    "run_dcf",
+    "validate_dcf",
+    "run_financials",
+    "validate_financials",
+    "run_holding",
+    "validate_holding",
+    "run_saude",
+    "validate_saude",
+    # Routing
+    "RouteDecision",
     "route_company",
+    # IO
     "save_valuation_json",
-    "print_dossier_summary",
-    "fetch_cvm_accounting_data",
-    "format_cvm_markdown_report",
-    "slice_company_pdfs",
+    "load_valuation_json",
+    "format_blind_dossier",
+    "format_validation_report",
+    "format_cvm_markdown",
     "format_pdf_slices_markdown",
+    # Ingestion
+    "fetch_cvm_accounting_data",
+    "slice_company_pdfs",
+    "prepare_company_dossier",
+    # Registry
+    "COMPANY_REGISTRY",
+    "SECTOR_RISK_PROFILES",
+    "CompanyProfile",
+    "SectorRiskProfile",
+    "normalize_ticker_prefix",
+    "lookup_company",
+    "get_pdf_aliases",
+    "get_sector_risk_profile",
+    # Steps (key helpers)
+    "validate_recency",
+    "fisher_nominal_rate",
+    "calculate_ke_capm",
+    "calculate_wacc",
+    "calculate_cagr",
+    "validate_growth_triangle",
+    "calculate_bazin",
+    # Schemas
+    "ModelType",
+    "MarketShareDynamics",
+    "PenaltyMode",
+    "AuditMetadata",
+    "GuardrailAdjustment",
+    "GuardrailReport",
+    "ProjectionYear",
+    "TerminalValueResult",
+    "ScenarioResult",
+    "WACCInput",
+    "WACCResult",
+    "BazinInput",
+    "BazinResult",
+    "CapitalStructure",
+    "BalanceSheetSnapshot",
+    "PeriodFinancials",
+    "IndividualHoldingSnapshot",
+    "DCFHistoricalSummary",
+    "CvmAccountingDossier",
+    "PdfPageSlice",
+    "PdfDocumentSlices",
+    "PdfDossier",
+    "PreparedDossier",
+    "FCFFComponents",
+    "ConcessionConfig",
+    "QuasiDebtInput",
+    "GrowthContextInput",
+    "TelecomGuardrailInput",
+    "DCFInput",
+    "FinancialsInput",
+    "BlindValuationRef",
+    "HoldingStakeInput",
+    "HoldingInput",
+    "SaudeInput",
+    "ValuationRequest",
+    "G1Decomposition",
+    "GrowthValidationResult",
+    "QuasiDebtResult",
+    "ResolvedStakeResult",
+    "DCFDetails",
+    "FinancialsDetails",
+    "HoldingDetails",
+    "SaudeDetails",
+    "ValuationDetails",
+    "ValuationResult",
+    "ValidationOnlyResult",
 ]
-
