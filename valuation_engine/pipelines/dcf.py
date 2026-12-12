@@ -164,6 +164,7 @@ def run_dcf(
             dpa=req.dpa_projetado,
             preco_teto_modelo=bridge.preco_teto_oficial,
             pct_jcp=req.pct_jcp,
+            aliquota_irrf_jcp=req.aliquota_irrf_jcp,
         )
     )
 

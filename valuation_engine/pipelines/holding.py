@@ -72,6 +72,7 @@ def run_holding(
             dpa=nav.dpa_holding_projetado,
             preco_teto_modelo=nav.preco_teto,
             pct_jcp=req.pct_jcp,
+            aliquota_irrf_jcp=req.aliquota_irrf_jcp,
         )
     )
 

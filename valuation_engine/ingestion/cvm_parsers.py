@@ -116,8 +116,79 @@ def parse_balance_sheet(
             elif cd.startswith("2.02."):
                 lease_outside_emp_lp += v
 
-    divida_cp_ex_ifrs16 = max(0.0, emp_cp_total - lease_inside_emp_cp)
-    divida_lp_ex_ifrs16 = max(0.0, emp_lp_total - lease_inside_emp_lp)
+    rel_party_cp = 0.0
+    rel_party_lp = 0.0
+    rel_party_prefixes: list[str] = []
+    deriv_liab_cp = 0.0
+    deriv_liab_lp = 0.0
+    deriv_asset_cp = 0.0
+    deriv_asset_lp = 0.0
+
+    if not is_bank_schema:
+        for rp_code, is_cp in (("2.01.05.01", True), ("2.02.02.01", False)):
+            if rp_code in bpp_map and rp_code not in lease_matched_codes:
+                rp_ds, rp_v = bpp_map[rp_code]
+                rp_ds_low = rp_ds.lower()
+                if (
+                    "partes relacionadas" in rp_ds_low
+                    and "arrendamento" not in rp_ds_low
+                    and "leasing" not in rp_ds_low
+                ):
+                    rel_party_prefixes.append(rp_code + ".")
+                    if is_cp:
+                        rel_party_cp += rp_v
+                    else:
+                        rel_party_lp += rp_v
+
+        deriv_liab_codes: list[str] = []
+        for cd, (ds, v) in sorted(bpp_map.items()):
+            if abs(v) <= 1e-6:
+                continue
+            if cd.startswith(("2.03", "2.01.04.", "2.02.01.")):
+                continue
+            if rel_party_prefixes and cd.startswith(tuple(rel_party_prefixes)):
+                continue
+            ds_low = ds.lower()
+            if "derivativ" not in ds_low:
+                continue
+            if "arrendamento" in ds_low or "leasing" in ds_low:
+                continue
+            if "trading" in ds_low and "hedge" not in ds_low:
+                continue
+            if any(cd.startswith(prev + ".") for prev in deriv_liab_codes):
+                continue
+            deriv_liab_codes.append(cd)
+            if cd.startswith("2.01."):
+                deriv_liab_cp += v
+            elif cd.startswith("2.02."):
+                deriv_liab_lp += v
+
+        deriv_asset_codes: list[str] = []
+        for cd, (ds, v) in sorted(bpa_map.items()):
+            if abs(v) <= 1e-6:
+                continue
+            if cd.startswith(("1.01.01", "1.01.02")):
+                continue
+            ds_low = ds.lower()
+            if "derivativ" not in ds_low:
+                continue
+            if "arrendamento" in ds_low or "leasing" in ds_low:
+                continue
+            if "trading" in ds_low and "hedge" not in ds_low:
+                continue
+            if any(cd.startswith(prev + ".") for prev in deriv_asset_codes):
+                continue
+            deriv_asset_codes.append(cd)
+            if cd.startswith("1.01."):
+                deriv_asset_cp += v
+            elif cd.startswith("1.02."):
+                deriv_asset_lp += v
+
+    deriv_net_cp = deriv_liab_cp - deriv_asset_cp
+    deriv_net_lp = deriv_liab_lp - deriv_asset_lp
+
+    divida_cp_ex_ifrs16 = max(0.0, emp_cp_total - lease_inside_emp_cp) + rel_party_cp + deriv_net_cp
+    divida_lp_ex_ifrs16 = max(0.0, emp_lp_total - lease_inside_emp_lp) + rel_party_lp + deriv_net_lp
     divida_bruta_ex_ifrs16 = divida_cp_ex_ifrs16 + divida_lp_ex_ifrs16
 
     passivo_ifrs16_cp = lease_inside_emp_cp + lease_outside_emp_cp
@@ -220,6 +291,12 @@ def parse_balance_sheet(
                 if not any(cd.startswith(prev + ".") for prev in passivo_atuarial_codes + prov_codes):
                     prov_codes.append(cd)
                     provisoes_contingencias += v
+
+    # Evitar dupla contagem caso Passivo Atuarial ou Regulatório seja filho de um cabeçalho CPC 25 já somado
+    for sub_cd in dict.fromkeys(passivo_atuarial_codes + passivo_reg_codes):
+        if any(sub_cd.startswith(prov_cd + ".") for prov_cd in prov_codes):
+            provisoes_contingencias -= bpp_map[sub_cd][1]
+    provisoes_contingencias = max(0.0, provisoes_contingencias)
 
     # Abertura de Provisões CPC 25 por natureza (Fiscal vs Trabalhista/Cível)
     prov_fiscal = 0.0
@@ -388,7 +465,11 @@ def parse_dre_and_dfc(
             continue
         ds_low = ds.lower()
 
-        if cd.startswith("6.01.01.") and any(k in ds_low for k in ("deprecia", "amortiza")):
+        if (
+            cd.startswith("6.01.01.")
+            and any(k in ds_low for k in ("deprecia", "amortizaç", "amortizac"))
+            and not any(ex in ds_low for ex in ("custo amortizado", "receitas amortizadas", "a amortizar"))
+        ):
             d_and_a += v
 
         if cd.startswith(("6.01.02.", "6.01.03.")) and any(
@@ -441,7 +522,7 @@ def parse_dre_and_dfc(
         ):
             dividendos_jcp_recebidos += v
 
-    ebitda_contabil = ebit + d_and_a if ebit != 0.0 else 0.0
+    ebitda_contabil = ebit + max(0.0, d_and_a) if ebit != 0.0 else 0.0
 
     # Cálculo determinístico do FCFF Contábil via steps.normalization.derive_fcff (CPC 03)
     juros_no_fco_flag = juros_pagos_fco > 0.0

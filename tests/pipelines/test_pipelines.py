@@ -398,3 +398,114 @@ class TestSaudePipeline:
             "lucro_distribuivel_mi",
             "reserva_livre_acumulada_mi",
         }
+
+
+class TestAliquotaIrrfJcpAcrossPipelines:
+    @pytest.mark.parametrize(
+        ("irrf_rate", "expected_factor"),
+        [
+            (None, 0.85),  # default backward-compatible 15.0%
+            (20.0, 0.80),
+            (0.0, 1.00),
+        ],
+    )
+    def test_aliquota_irrf_jcp_all_four_models(self, irrf_rate: float | None, expected_factor: float):
+        extra = {} if irrf_rate is None else {"aliquota_irrf_jcp": irrf_rate}
+        expected_rate = 15.0 if irrf_rate is None else irrf_rate
+
+        # 1. DCF FCFF
+        res_dcf = run_dcf(
+            DCFInput(
+                ticker="SAPR4",
+                fclf_inicial=600.0,
+                taxas_crescimento=[5.0, 4.0],
+                wacc=12.0,
+                cresc_perp=3.5,
+                num_acoes=1000.0,
+                dpa_projetado=1.00,
+                pct_jcp=100.0,
+                audit=AUDIT_OK,
+                **extra,  # type: ignore[arg-type]
+            ),
+            reference_year=2026,
+        )
+        assert res_dcf.inputs.aliquota_irrf_jcp == expected_rate  # type: ignore[union-attr]
+        assert res_dcf.bazin is not None
+        assert res_dcf.bazin.dpa_liquido == pytest.approx(round(1.00 * expected_factor, 4))
+        assert res_dcf.bazin.preco_teto_bazin_6pct == round((1.00 * expected_factor) / 0.06, 2)
+
+        # 2. Financials (Gordon DDM)
+        res_fin = run_financials(
+            FinancialsInput(
+                ticker="ITUB4",
+                tipo="banco",
+                vpa=20.0,
+                roe=20.0,
+                ke=14.0,
+                cresc_perp=4.0,
+                payout=50.0,
+                num_acoes=9800.0,
+                pct_jcp=100.0,
+                audit=AUDIT_OK,
+                **extra,  # type: ignore[arg-type]
+            ),
+            reference_year=2026,
+        )
+        assert res_fin.inputs.aliquota_irrf_jcp == expected_rate  # type: ignore[union-attr]
+        assert res_fin.bazin is not None
+        assert res_fin.bazin.dpa_liquido == pytest.approx(round(2.00 * expected_factor, 4))
+        assert res_fin.bazin.preco_teto_bazin_6pct == round((2.00 * expected_factor) / 0.06, 2)
+
+        # 3. Holding SOTP
+        res_hold = run_holding(
+            HoldingInput(
+                ticker="ITSA4",
+                participacoes=[
+                    HoldingStakeInput(
+                        nome="Itaú",
+                        ticker="ITUB4",
+                        quantidade_acoes=3500.0,
+                        preco_mercado=34.0,
+                        preco_justo_intrinseco=40.0,
+                        dpa_esperado=2.00,
+                    )
+                ],
+                divida_liquida_holding=1000.0,
+                num_acoes_holding=10300.0,
+                dpa_projetado_holding=1.00,
+                pct_jcp=100.0,
+                audit=AUDIT_OK,
+                **extra,  # type: ignore[arg-type]
+            ),
+            reference_year=2026,
+        )
+        assert res_hold.inputs.aliquota_irrf_jcp == expected_rate  # type: ignore[union-attr]
+        assert res_hold.bazin is not None
+        assert res_hold.bazin.dpa_liquido == pytest.approx(round(1.00 * expected_factor, 4))
+        assert res_hold.bazin.preco_teto_bazin_6pct == round((1.00 * expected_factor) / 0.06, 2)
+
+        # 4. Saúde ANS
+        res_saude = run_saude(
+            SaudeInput(
+                ticker="ODPV3",
+                receita_liquida=2000.0,
+                sinistralidade_mlr_pct=70.0,
+                despesas_adm_comerciais_pct=12.0,
+                ganhos_float=40.0,
+                despesas_juros_fixa=10.0,
+                exigencia_capital_ans_pct=10.0,
+                payout_sustentavel_pct=60.0,
+                ke=13.0,
+                cresc_perp=3.5,
+                num_acoes=500.0,
+                pct_jcp=100.0,
+                audit=AUDIT_OK,
+                **extra,  # type: ignore[arg-type]
+            ),
+            reference_year=2026,
+        )
+        assert res_saude.inputs.aliquota_irrf_jcp == expected_rate  # type: ignore[union-attr]
+        assert res_saude.bazin is not None
+        dpa_base = res_saude.detalhes.dpa_ano_base  # type: ignore[union-attr]
+        assert res_saude.bazin.dpa_liquido == pytest.approx(round(dpa_base * expected_factor, 4), abs=1e-4)
+        assert res_saude.bazin.preco_teto_bazin_6pct == round(res_saude.bazin.dpa_liquido / 0.06, 2)

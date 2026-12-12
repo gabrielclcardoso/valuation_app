@@ -102,6 +102,7 @@ def run_financials(
             dpa=gordon.dpa_base,
             preco_teto_modelo=preco_teto_adotado,
             pct_jcp=req.pct_jcp,
+            aliquota_irrf_jcp=req.aliquota_irrf_jcp,
         )
     )
 

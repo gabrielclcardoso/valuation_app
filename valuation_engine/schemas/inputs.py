@@ -82,6 +82,7 @@ class DCFInput(BaseModel):
     margem_seguranca: float = 20.0
     dpa_projetado: float = 0.0
     pct_jcp: float = 0.0
+    aliquota_irrf_jcp: float = Field(default=15.0, ge=0.0, le=100.0)
     growth_context: GrowthContextInput | None = None
     telecom: TelecomGuardrailInput | None = None
     audit: AuditMetadata | None = None
@@ -99,6 +100,7 @@ class FinancialsInput(BaseModel):
     ticker: str
     tipo: Literal["banco", "seguradora"] = "banco"
     ntnb: float | None = None
+    ipca: float = 3.5
     vpa: float
     roe: float
     ke: float
@@ -110,6 +112,7 @@ class FinancialsInput(BaseModel):
     num_acoes: float
     margem_seguranca: float = 20.0
     pct_jcp: float = 0.0
+    aliquota_irrf_jcp: float = Field(default=15.0, ge=0.0, le=100.0)
     modo_penalizacao: PenaltyMode = "gradual"
     roe_10a: float | None = None
     pdd_atual: float | None = None
@@ -154,6 +157,7 @@ class HoldingInput(BaseModel):
     modelo: Literal["sotp_holding"] = "sotp_holding"
     ticker: str
     ntnb: float = 6.0
+    ipca: float = 3.5
     participacoes: list[HoldingStakeInput]
     divida_liquida_holding: float
     num_acoes_holding: float
@@ -165,6 +169,7 @@ class HoldingInput(BaseModel):
     margem_seguranca: float = 20.0
     dpa_projetado_holding: float | None = None
     pct_jcp: float = 0.0
+    aliquota_irrf_jcp: float = Field(default=15.0, ge=0.0, le=100.0)
     audit: AuditMetadata | None = None
 
     @field_validator("ticker")
@@ -179,6 +184,7 @@ class SaudeInput(BaseModel):
     modelo: Literal["saude_ans"] = "saude_ans"
     ticker: str
     ntnb: float = 6.0
+    ipca: float = 3.5
     receita_liquida: float
     sinistralidade_mlr_pct: float
     despesas_adm_comerciais_pct: float = 12.0
@@ -195,6 +201,7 @@ class SaudeInput(BaseModel):
     divida_liquida: float = 0.0
     margem_seguranca: float = 20.0
     pct_jcp: float = 0.0
+    aliquota_irrf_jcp: float = Field(default=15.0, ge=0.0, le=100.0)
     audit: AuditMetadata | None = None
 
     @field_validator("ticker")

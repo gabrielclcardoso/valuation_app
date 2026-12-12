@@ -128,7 +128,7 @@ def apply_dcf_guardrails(req: DCFInput) -> DCFEffectiveParams:
     if is_telecom and not ifrs16_exp:
         raise ValueError(
             "Para empresas de Telecomunicações, é obrigatório confirmar o expurgo do IFRS 16 da Dívida Financeira "
-            "passando a flag --ifrs16-expurgado. Isso evita dupla penalização (considerando passivo de arrendamento "
+            "definindo 'telecom.ifrs16_expurgado: true' no JSON. Isso evita dupla penalização (considerando passivo de arrendamento "
             "como dívida ao mesmo tempo em que já reduz o FCF via EBITDA-AL)."
         )
 
@@ -153,11 +153,12 @@ def apply_financials_guardrails(req: FinancialsInput) -> FinancialsEffectivePara
     roe_original = float(req.roe)
     roe_truncado_por_ciclo = False
     roe_eff = roe_original
-    if req.roe_10a is not None:
-        if roe_original > float(req.roe_10a):
-            roe_truncado_por_ciclo = (roe_original - float(req.roe_10a)) >= 2.0
-        roe_eff = min(roe_original, float(req.roe_10a))
-        if roe_eff < roe_original:
+    if req.roe_10a is not None and roe_original > float(req.roe_10a):
+        roe_10a_val = float(req.roe_10a)
+        gap_roe = round(roe_original - roe_10a_val, 6)
+        if req.modo_penalizacao == "estrito":
+            roe_eff = min(roe_original, roe_10a_val)
+            roe_truncado_por_ciclo = round(roe_original - roe_eff, 6) >= 2.0
             ajustes.append(
                 GuardrailAdjustment(
                     campo="roe",
@@ -166,11 +167,23 @@ def apply_financials_guardrails(req: FinancialsInput) -> FinancialsEffectivePara
                     motivo="Cap de ROE pela média histórica de 10 anos (roe_10a).",
                 )
             )
+        else:
+            if gap_roe >= 2.0:
+                roe_eff = round(0.5 * roe_original + 0.5 * roe_10a_val, 2)
+                roe_truncado_por_ciclo = True
+                ajustes.append(
+                    GuardrailAdjustment(
+                        campo="roe",
+                        valor_informado=round(roe_original, 2),
+                        valor_aplicado=roe_eff,
+                        motivo="Ponderação gradual entre ROE recorrente e média histórica de 10 anos (roe_10a).",
+                    )
+                )
 
     rf_nominal_pct: float | None = None
     ke_eff = float(req.ke)
     if req.ntnb is not None:
-        rf_nominal_pct = fisher_nominal_rate(req.ntnb, 3.5)
+        rf_nominal_pct = fisher_nominal_rate(req.ntnb, req.ipca)
         spread_min = 2.0 if req.tipo == "seguradora" else 3.5
         ke_floor = rf_nominal_pct + spread_min
         ke_eff = max(float(req.ke), ke_floor)
@@ -193,7 +206,7 @@ def apply_financials_guardrails(req: FinancialsInput) -> FinancialsEffectivePara
                 margem_eff = max(margem_eff, 35.0)
             else:
                 desvio_pdd = (
-                    (float(req.pdd_media_5a) - float(req.pdd_atual)) / float(req.pdd_media_5a)
+                    round((float(req.pdd_media_5a) - float(req.pdd_atual)) / float(req.pdd_media_5a), 6)
                     if float(req.pdd_media_5a) > 0
                     else 1.0
                 )
@@ -211,9 +224,9 @@ def apply_financials_guardrails(req: FinancialsInput) -> FinancialsEffectivePara
                         motivo="Cobertura de PDD abaixo da média de 5 anos.",
                     )
                 )
-            alertas.append(
-                f"Margem de segurança ajustada para >={margem_eff:.1f}% devido à cobertura de PDD abaixo da média de 5 anos."
-            )
+                alertas.append(
+                    f"Margem de segurança ajustada para >={margem_eff:.1f}% devido à cobertura de PDD abaixo da média de 5 anos."
+                )
 
     if req.tipo == "seguradora":
         if req.sinistralidade_atual is not None and req.sinistralidade_media_5a is not None:
@@ -236,9 +249,9 @@ def apply_financials_guardrails(req: FinancialsInput) -> FinancialsEffectivePara
                             motivo="Sinistralidade atual acima da média de 5 anos.",
                         )
                     )
-                alertas.append(
-                    f"Margem de segurança ajustada para >={margem_eff:.1f}% devido à sinistralidade atual acima da média de 5 anos."
-                )
+                    alertas.append(
+                        f"Margem de segurança ajustada para >={margem_eff:.1f}% devido à sinistralidade atual acima da média de 5 anos."
+                    )
 
         if req.prazo_acordo_anos is not None:
             if float(req.prazo_acordo_anos) < 0:
@@ -259,9 +272,9 @@ def apply_financials_guardrails(req: FinancialsInput) -> FinancialsEffectivePara
                             motivo="Prazo do acordo de balcão bancassurance < 10 anos.",
                         )
                     )
-                alertas.append(
-                    f"Margem de segurança ajustada para >={margem_eff:.1f}% devido ao prazo do acordo de balcão < 10 anos."
-                )
+                    alertas.append(
+                        f"Margem de segurança ajustada para >={margem_eff:.1f}% devido ao prazo do acordo de balcão < 10 anos."
+                    )
 
     g_perp_eff = min(float(req.cresc_perp), 4.5)
     if g_perp_eff < float(req.cresc_perp):
@@ -316,7 +329,7 @@ def apply_financials_guardrails(req: FinancialsInput) -> FinancialsEffectivePara
 def apply_holding_guardrails(req: HoldingInput) -> HoldingEffectiveParams:
     """Aplica guardrails para SOTP Holding: piso Fisher Ke + 2.0% e validações estruturais."""
     ajustes: list[GuardrailAdjustment] = []
-    rf_nominal_pct = fisher_nominal_rate(req.ntnb, 3.5)
+    rf_nominal_pct = fisher_nominal_rate(req.ntnb, req.ipca)
     ke_eff = max(float(req.ke_holding), rf_nominal_pct + 2.0)
 
     if ke_eff > float(req.ke_holding):
@@ -344,7 +357,7 @@ def apply_holding_guardrails(req: HoldingInput) -> HoldingEffectiveParams:
 def apply_saude_guardrails(req: SaudeInput) -> SaudeEffectiveParams:
     """Aplica guardrails para Operadoras de Saúde ANS: piso Fisher Ke + 2.0% e cap g_perp <= 4.5%."""
     ajustes: list[GuardrailAdjustment] = []
-    rf_nominal_pct = fisher_nominal_rate(req.ntnb, 3.5)
+    rf_nominal_pct = fisher_nominal_rate(req.ntnb, req.ipca)
     rf_nominal_dec = rf_nominal_pct / 100.0
 
     ke_eff = max(float(req.ke), rf_nominal_pct + 2.0)

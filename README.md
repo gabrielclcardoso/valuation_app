@@ -212,7 +212,7 @@ uv run uvicorn main:app --reload --host 0.0.0.0 --port 8000
 .venv/bin/python valuation_cli.py schema dcf_fcff
 .venv/bin/python valuation_cli.py wacc \
   --ntnb 6.5 --ipca 3.5 --beta 0.5 --erp 5.5 \
-  --spread-estatal 1.0 --kd-bruto 12.0 --aliquota-ir 34.0 --equity-ratio 0.5
+  --spread-estatal 1.0 --kd-bruto 12.0 --aliquota-ir 34.0 --equity-ratio 50.0
 
 # 4. Pré-validar premissas em Modo Cego (recência, guardrails e crescimento; zero preços)
 .venv/bin/python valuation_cli.py validate --stdin < spec.json

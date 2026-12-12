@@ -1,6 +1,9 @@
 """Testes de exportação JSON, formatação Markdown CVM/PDF e blindagem estrita do Modo Cego."""
 
+import re
 from pathlib import Path
+
+import pytest
 
 from valuation_engine.io import (
     format_blind_dossier,
@@ -11,6 +14,7 @@ from valuation_engine.io import (
     save_valuation_json,
 )
 from valuation_engine.pipelines import run_valuation, validate_valuation_request
+from valuation_engine.steps.bridge import calculate_quasi_debt
 from valuation_engine.schemas import (
     AuditMetadata,
     BalanceSheetSnapshot,
@@ -28,6 +32,7 @@ from valuation_engine.schemas import (
     PeriodFinancials,
     QuasiDebtInput,
     SaudeInput,
+    TelecomGuardrailInput,
 )
 
 AUDIT_OK = AuditMetadata(
@@ -230,6 +235,70 @@ class TestStrictBlindMode:
         assert "119,000" not in text
         assert "preco_justo" not in text
 
+    @pytest.mark.parametrize(
+        ("ticker", "passivos_cont", "pct_ded", "passivos_reg", "expected_pct_str", "expected_total_shield_mi"),
+        [
+            ("CPFE3", 1697.35, 80.71, 549.43, "27.4%", 652.58),
+            ("TIMS3", 1483.20, 40.68, 5097.00, "13.8%", 1938.12),
+        ],
+    )
+    def test_blind_dossier_tax_shield_pct_excludes_regulatory_while_bridge_unchanged(
+        self,
+        ticker: str,
+        passivos_cont: float,
+        pct_ded: float,
+        passivos_reg: float,
+        expected_pct_str: str,
+        expected_total_shield_mi: float,
+    ):
+        qd_input = QuasiDebtInput(
+            divida_financeira_liquida=10_000.0,
+            passivos_contingentes=passivos_cont,
+            pct_contingencia_dedutivel=pct_ded,
+            passivos_regulatorios=passivos_reg,
+            aliquota_ir_csll=34.0,
+        )
+        direct_qd = calculate_quasi_debt(qd_input)
+        assert direct_qd.beneficio_fiscal_quase_divida_mi == expected_total_shield_mi
+
+        req = DCFInput(
+            ticker=ticker,
+            fclf_inicial=2000.0,
+            taxas_crescimento=[4.0, 3.5],
+            wacc=12.0,
+            cresc_perp=3.5,
+            divida=qd_input,
+            num_acoes=1000.0,
+            dpa_projetado=1.0,
+            telecom=TelecomGuardrailInput(ifrs16_expurgado=True) if ticker == "TIMS3" else None,
+            audit=AUDIT_OK,
+        )
+        res = run_valuation(req, reference_year=2026)
+        assert res.detalhes is not None
+        assert res.detalhes.divida.beneficio_fiscal_quase_divida_mi == expected_total_shield_mi  # type: ignore[union-attr]
+
+        dossier_txt = format_blind_dossier(res, f"valuations/{ticker}_valuation.json")
+        assert f"Benefício Fiscal Efetivo de {expected_pct_str}" in dossier_txt
+        assert "38.4%" not in dossier_txt
+        assert "130.7%" not in dossier_txt
+
+        m = re.search(r"Benefício Fiscal Efetivo de (\d+(?:\.\d+)?)%", dossier_txt)
+        assert m is not None
+        displayed_pct = float(m.group(1))
+        assert 0.0 <= displayed_pct <= qd_input.aliquota_ir_csll
+
+        assert res.bazin is not None
+        forbidden = [
+            f"{res.preco_justo:.2f}",
+            f"{res.preco_teto:.2f}",
+            f"{res.detalhes.enterprise_value:,.2f}",  # type: ignore[union-attr]
+            f"{res.detalhes.equity_value:,.2f}",  # type: ignore[union-attr]
+            f"{res.bazin.preco_teto_bazin_6pct:.2f}",
+            f"{res.bazin.preco_teto_bazin_8pct:.2f}",
+        ]
+        for val in forbidden:
+            assert val not in dossier_txt, f"Vazamento de Modo Cego encontrado: {val}"
+
 
 class TestCvmAndPdfMarkdown:
     def test_format_cvm_markdown_uses_json_spec_fields_without_cli_flags(self):
@@ -345,6 +414,9 @@ class TestCvmAndPdfMarkdown:
         assert "--divida-liq" not in md
         assert "--historico-fcf" not in md
         assert "--ifrs16-expurgado" not in md
+        assert "Passivo Atuarial / Previdenciário (Bruto CVM" in md
+        assert "não aplica escudo fiscal automático" in md
+        assert "(`divida.outros_passivos` líquido de IR)" not in md
 
     def test_format_pdf_slices_markdown_empty_and_populated(self):
         empty = PdfDossier(ticker="SAPR4", reports_dir="reports", matched_pdfs_count=0, documents=[])

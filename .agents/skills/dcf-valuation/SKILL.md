@@ -188,7 +188,7 @@ Calcule **sempre via Python** usando o subcomando `wacc`:
 .venv/bin/python valuation_cli.py wacc \
   --ntnb <NTNB_10A> --ipca <IPCA> --beta <BETA_SETORIAL> \
   --erp 5.5 --spread-estatal <0.0_OU_1.0> \
-  [--kd-bruto <KD_BRUTO> --aliquota-ir 34.0 --equity-ratio <E_SOBRE_D_MAIS_E>]
+  [--kd-bruto <KD_BRUTO> --aliquota-ir 34.0 --equity-ratio <E_SOBRE_D_MAIS_E_PCT>]
 ```
 Fórmula CAPM nominal interna: $R_{f,\text{nominal}} = (1 + R_{f,\text{real}}) \times (1 + \text{Inflação}) - 1$, $K_e = R_{f,\text{nominal}} + (\beta \times ERP) + \text{Spread Estatal}$.
 

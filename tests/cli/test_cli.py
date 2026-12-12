@@ -203,7 +203,7 @@ class TestSchemaAndWacc:
                 "--aliquota-ir",
                 "34.0",
                 "--equity-ratio",
-                "0.5",
+                "50.0",
             ]
         )
         assert rc == 0
@@ -212,14 +212,91 @@ class TestSchemaAndWacc:
         assert res.ke == 13.98
         assert res.kd_liquido == 7.92
         assert res.wacc == 10.95
+        assert res.equity_ratio == 0.5
+        assert res.debt_ratio == 0.5
 
         # Alavancado sem --kd-bruto deve retornar código não-zero e erro no stderr
         rc_err = valuation_cli.main(
-            ["wacc", "--ntnb", "6.5", "--beta", "0.5", "--equity-ratio", "0.5"]
+            ["wacc", "--ntnb", "6.5", "--beta", "0.5", "--equity-ratio", "50.0"]
         )
         assert rc_err != 0
         captured = capsys.readouterr()
         assert "kd_bruto" in captured.err
+
+    def test_wacc_equity_ratio_percentage_scale_and_bounds(self, capsys: pytest.CaptureFixture[str]):
+        # Default equity_ratio = 100.0 (desalavancado: equity_ratio=1.0, debt_ratio=0.0)
+        rc_default = valuation_cli.main(
+            ["wacc", "--ntnb", "6.5", "--ipca", "3.5", "--beta", "0.5", "--erp", "5.5", "--spread-estatal", "1.0"]
+        )
+        assert rc_default == 0
+        res_default = WACCResult.model_validate_json(capsys.readouterr().out)
+        assert res_default.equity_ratio == 1.0
+        assert res_default.debt_ratio == 0.0
+        assert res_default.wacc == res_default.ke
+
+        # "100" -> equity_ratio=1.0, debt_ratio=0.0
+        rc_100 = valuation_cli.main(
+            ["wacc", "--ntnb", "6.5", "--ipca", "3.5", "--beta", "0.5", "--equity-ratio", "100"]
+        )
+        assert rc_100 == 0
+        res_100 = WACCResult.model_validate_json(capsys.readouterr().out)
+        assert res_100.equity_ratio == 1.0
+        assert res_100.debt_ratio == 0.0
+
+        # "50" -> equity_ratio=0.5, debt_ratio=0.5
+        rc_50 = valuation_cli.main(
+            [
+                "wacc",
+                "--ntnb",
+                "6.5",
+                "--ipca",
+                "3.5",
+                "--beta",
+                "0.5",
+                "--kd-bruto",
+                "12.0",
+                "--aliquota-ir",
+                "34.0",
+                "--equity-ratio",
+                "50",
+            ]
+        )
+        assert rc_50 == 0
+        res_50 = WACCResult.model_validate_json(capsys.readouterr().out)
+        assert res_50.equity_ratio == 0.5
+        assert res_50.debt_ratio == 0.5
+
+        # "0" -> equity_ratio=0.0, debt_ratio=1.0
+        rc_0 = valuation_cli.main(
+            [
+                "wacc",
+                "--ntnb",
+                "6.5",
+                "--ipca",
+                "3.5",
+                "--beta",
+                "0.5",
+                "--kd-bruto",
+                "12.0",
+                "--aliquota-ir",
+                "34.0",
+                "--equity-ratio",
+                "0",
+            ]
+        )
+        assert rc_0 == 0
+        res_0 = WACCResult.model_validate_json(capsys.readouterr().out)
+        assert res_0.equity_ratio == 0.0
+        assert res_0.debt_ratio == 1.0
+        assert res_0.wacc == res_0.kd_liquido
+
+        # Invalid out-of-range values: -1 and 101
+        for bad_ratio in ("-1", "101"):
+            rc_bad = valuation_cli.main(
+                ["wacc", "--ntnb", "6.5", "--beta", "0.5", "--equity-ratio", bad_ratio]
+            )
+            assert rc_bad != 0
+            assert capsys.readouterr().err != ""
 
 
 class TestValidateAndRunBlindMode:
@@ -346,6 +423,45 @@ class TestValidateAndRunBlindMode:
         loaded_s = load_valuation_json(saude_out)
         assert loaded_s.modelo == "saude_ans"
         assert f"{loaded_s.preco_justo:.2f}" not in out_s
+
+    def test_run_blind_mode_displays_contingent_only_tax_shield_pct_without_price_leak(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ):
+        cpfe_like = _dcf_spec(
+            ticker="CPFE3",
+            fclf_inicial=5000.0,
+            divida={
+                "divida_financeira_liquida": 33404.80,
+                "passivos_contingentes": 1697.35,
+                "pct_contingencia_dedutivel": 80.71,
+                "passivos_regulatorios": 549.43,
+                "aliquota_ir_csll": 34.0,
+            },
+        )
+        out_path = tmp_path / "CPFE3_dryrun.json"
+        monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(cpfe_like)))
+        rc = valuation_cli.main(["run", "--stdin", "--out", str(out_path)])
+        assert rc == 0
+        out = capsys.readouterr().out
+        assert out_path.exists()
+
+        assert "Benefício Fiscal Efetivo de 27.4%" in out
+        assert "38.4%" not in out
+
+        loaded = load_valuation_json(out_path)
+        assert loaded.bazin is not None
+        for forbidden in (
+            f"{loaded.preco_justo:.2f}",
+            f"{loaded.preco_teto:.2f}",
+            f"{loaded.detalhes.enterprise_value:,.2f}",  # type: ignore[union-attr]
+            f"{loaded.detalhes.equity_value:,.2f}",  # type: ignore[union-attr]
+            f"{loaded.bazin.preco_teto_bazin_6pct:.2f}",
+            f"{loaded.bazin.preco_teto_bazin_8pct:.2f}",
+        ):
+            assert forbidden not in out, f"Vazamento de Modo Cego no stdout de run: {forbidden}"
 
 
 class TestCliErrorHandling:

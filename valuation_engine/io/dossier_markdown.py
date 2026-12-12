@@ -84,7 +84,10 @@ def format_blind_dossier(result: ValuationResult, output_path: str | Path) -> st
         lines.append(f"• Dívida Financeira Líquida: R$ {div.divida_financeira_liquida:,.2f} Mi")
         if div.usa_cenario_ajustado:
             if div.passivos_contingentes_bruto > 0:
-                aliquota_efetiva = div.beneficio_fiscal_quase_divida_mi / div.passivos_contingentes_bruto * 100.0
+                contingentes_beneficio_mi = max(
+                    0.0, div.passivos_contingentes_bruto - div.passivos_contingentes_liquidos
+                )
+                aliquota_efetiva = contingentes_beneficio_mi / div.passivos_contingentes_bruto * 100.0
                 lines.append(
                     f"• Passivos Contingentes (Bruto): R$ {div.passivos_contingentes_bruto:,.2f} Mi "
                     f"(Líquido c/ Benefício Fiscal Efetivo de {aliquota_efetiva:.1f}%: "
@@ -297,7 +300,7 @@ def format_cvm_markdown(dossier: CvmAccountingDossier) -> str:
             f"`R$ {bp_active.provisoes_contingencias_cpc25_mi:,.2f} Mi`{pct_ded_str}"
         )
         lines.append(
-            f"- **Passivo Atuarial / Previdenciário (`divida.outros_passivos` líquido de IR)**: "
+            f"- **Passivo Atuarial / Previdenciário (Bruto CVM — `divida.outros_passivos` não aplica escudo fiscal automático; informar líquido de IR se dedutível)**: "
             f"`R$ {bp_active.passivo_atuarial_previdencia_mi:,.2f} Mi`"
         )
         lines.append(

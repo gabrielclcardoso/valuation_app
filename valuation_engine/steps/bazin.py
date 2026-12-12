@@ -10,7 +10,7 @@ def calculate_bazin(params: BazinInput) -> BazinResult | None:
 
     dpa_bruto = float(params.dpa)
     jcp_ratio = max(0.0, min(1.0, float(params.pct_jcp) / 100.0))
-    irrf_rate = max(0.0, float(params.aliquota_irrf_jcp) / 100.0)
+    irrf_rate = min(1.0, max(0.0, float(params.aliquota_irrf_jcp) / 100.0))
 
     fator_liquido = (1.0 - jcp_ratio) + (jcp_ratio * (1.0 - irrf_rate))
     dpa_liquido = dpa_bruto * fator_liquido

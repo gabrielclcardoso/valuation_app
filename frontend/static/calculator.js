@@ -31,6 +31,7 @@ document.addEventListener("alpine:init", () => {
     modeloAtual: "dcf_fcff",
     tickersList: [{ ticker: "VALE3", precoAtual: 62.5 }],
     ntnb: 6.0,
+    ipca: 3.5,
     anosProjecao: 5,
     taxasCrescimento: [5.0, 5.0, 4.0, 4.0, 3.0],
     wacc: 12.0,
@@ -39,6 +40,7 @@ document.addEventListener("alpine:init", () => {
     numAcoes: 4500,
     margemSeguranca: 20,
     pctJcp: 0.0,
+    aliquotaIrrfJcp: 15.0,
     ocultarResultados: false,
     precosTempoReal: {},
     modalImportarAberto: false,
@@ -106,6 +108,8 @@ document.addEventListener("alpine:init", () => {
     resetarParametrosModelos() {
       this.auditMetadata = null;
       this.erroCalculo = null;
+      this.ipca = 3.5;
+      this.aliquotaIrrfJcp = 15.0;
 
       // DCF
       this.dcfInputMode = "fclf";
@@ -282,11 +286,13 @@ document.addEventListener("alpine:init", () => {
       const primaryTicker =
         (this.tickersList[0]?.ticker || "ATIVO3").trim().toUpperCase() || "ATIVO3";
       const ntnbVal = parseOptionalNum(this.ntnb);
+      const ipcaVal = parseNum(this.ipca, 3.5);
       const waccVal = parseNum(this.wacc, 12.0);
       const crescPerpVal = parseNum(this.crescPerp, 2.5);
       const numAcoesVal = parseNum(this.numAcoes, 1.0);
       const margemVal = parseNum(this.margemSeguranca, 20.0);
       const pctJcpVal = parseNum(this.pctJcp, 0.0);
+      const aliquotaIrrfJcpVal = parseNum(this.aliquotaIrrfJcp, 15.0);
       const audit = this.auditMetadata
         ? JSON.parse(JSON.stringify(this.auditMetadata))
         : null;
@@ -297,6 +303,7 @@ document.addEventListener("alpine:init", () => {
           ticker: primaryTicker,
           tipo: this.tipoInstituicao || "banco",
           ntnb: ntnbVal,
+          ipca: ipcaVal,
           vpa: parseNum(this.vpa, 0.0),
           roe: parseNum(this.roe, 0.0),
           ke: waccVal,
@@ -310,6 +317,7 @@ document.addEventListener("alpine:init", () => {
           num_acoes: numAcoesVal,
           margem_seguranca: margemVal,
           pct_jcp: pctJcpVal,
+          aliquota_irrf_jcp: aliquotaIrrfJcpVal,
           modo_penalizacao: this.modoPenalizacao || "gradual",
           roe_10a: parseOptionalNum(this.roe10a),
           pdd_atual: parseOptionalNum(this.pddAtual),
@@ -326,6 +334,7 @@ document.addEventListener("alpine:init", () => {
           modelo: "sotp_holding",
           ticker: primaryTicker,
           ntnb: ntnbVal !== null ? ntnbVal : 6.0,
+          ipca: ipcaVal,
           participacoes: (this.participacoes || []).map((p) => {
             const pIntr = parseOptionalNum(p.preco_justo_intrinseco);
             return {
@@ -349,6 +358,7 @@ document.addEventListener("alpine:init", () => {
           margem_seguranca: margemVal,
           dpa_projetado_holding: parseOptionalNum(this.dpaProjetadoHolding),
           pct_jcp: pctJcpVal,
+          aliquota_irrf_jcp: aliquotaIrrfJcpVal,
           audit,
         };
       }
@@ -358,6 +368,7 @@ document.addEventListener("alpine:init", () => {
           modelo: "saude_ans",
           ticker: primaryTicker,
           ntnb: ntnbVal !== null ? ntnbVal : 6.0,
+          ipca: ipcaVal,
           receita_liquida: parseNum(this.receitaLiquida, 0.0),
           sinistralidade_mlr_pct: parseNum(this.sinistralidadeMlr, 80.0),
           despesas_adm_comerciais_pct: parseNum(this.despesasOpSaude, 12.0),
@@ -379,6 +390,7 @@ document.addEventListener("alpine:init", () => {
           divida_liquida: parseNum(this.dividaLiquida, 0.0),
           margem_seguranca: margemVal,
           pct_jcp: pctJcpVal,
+          aliquota_irrf_jcp: aliquotaIrrfJcpVal,
           audit,
         };
       }
@@ -476,6 +488,7 @@ document.addEventListener("alpine:init", () => {
         margem_seguranca: margemVal,
         dpa_projetado: parseNum(this.dpaProjetado, 0.0),
         pct_jcp: pctJcpVal,
+        aliquota_irrf_jcp: aliquotaIrrfJcpVal,
         growth_context: growthCtx,
         telecom,
         audit,
@@ -583,10 +596,12 @@ document.addEventListener("alpine:init", () => {
       this.tickersList = [{ ticker: ticker || "ATIVO3", precoAtual: preco }];
 
       this.ntnb = inp.ntnb !== undefined ? inp.ntnb : 6.0;
+      this.ipca = parseNum(inp.ipca, 3.5);
       this.margemSeguranca = parseNum(inp.margem_seguranca, 20.0);
       this.crescPerp =
         inp.cresc_perp !== undefined ? parseNum(inp.cresc_perp, 2.5) : 2.5;
       this.pctJcp = parseNum(inp.pct_jcp, 0.0);
+      this.aliquotaIrrfJcp = parseNum(inp.aliquota_irrf_jcp, 15.0);
 
       if (result.modelo === "dcf_fcff") {
         this.wacc = parseNum(inp.wacc, 12.0);

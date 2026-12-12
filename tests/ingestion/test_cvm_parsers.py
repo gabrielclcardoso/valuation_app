@@ -184,6 +184,84 @@ class TestParseBalanceSheet:
         assert bp is not None
         assert bp.provisoes_contingencias_cpc25_mi == 450.0
 
+    def test_cpfe3_like_related_party_debt_and_net_hedge_derivatives(self):
+        bpa = [
+            _row("1.01.01", "Caixa e Equivalentes de Caixa", 4_000_000),
+            _row("1.01.01.01", "Derivativos de Liquidez Imediata", 999_000),  # excluído: 1.01.01*
+            _row("1.01.02", "Aplicações Financeiras", 535_041),
+            _row("1.01.08.03.02", "Derivativos", 414),  # ativo derivativo CP: 0.414 Mi
+            _row("1.01.08.09", "Instrumentos Derivativos para Trading", 500_000),  # excluído: trading sem hedge
+            _row("1.02.01.10", "Instrumentos Financeiros Derivativos", 384_207),  # pai deduplicado com filho
+            _row("1.02.01.10.03", "Derivativos", 384_207),  # ativo derivativo LP: 384.207 Mi
+        ]
+        bpp = [
+            _row("2.01.04", "Empréstimos e Financiamentos", 5_996_663),
+            _row("2.01.04.09", "Derivativos Embutidos em Empréstimos", 100_000),  # excluído: 2.01.04.*
+            _row("2.01.05.01", "Passivos com Partes Relacionadas", 6_447),  # Mútuo CP: 6.447 Mi
+            _row("2.01.05.01.03", "Derivativos com Partes Relacionadas", 6_447),  # excluído: filho de 2.01.05.01.
+            _row("2.01.05.02.04", "Derivativos", 55_452),  # passivo derivativo CP: 55.452 Mi
+            _row("2.02.01", "Empréstimos e Financiamentos", 25_470_090),
+            _row("2.02.01.09", "Derivativos em Financiamentos LP", 200_000),  # excluído: 2.02.01.*
+            _row("2.02.02.01", "Passivos com Partes Relacionadas", 6_397_965),  # Mútuo LP: 6,397.965 Mi
+            _row("2.02.02.01.02", "Derivativos Partes Relacionadas LP", 50_000),  # excluído: filho de 2.02.02.01.
+            _row("2.02.02.02.05", "Derivativos", 397_845),  # passivo derivativo LP: 397.845 Mi
+            _row("2.02.02.09", "Derivativos para Trading", 300_000),  # excluído: trading sem hedge
+            _row("2.03", "Patrimônio Líquido", 20_000_000),
+            _row("2.03.05", "Ajuste de Derivativos no PL", 800_000),  # excluído: 2.03
+        ]
+
+        bp = parse_balance_sheet(bpa, bpp, "con", num_acoes_ex_tes_mi=1152.25)
+        assert bp is not None
+        assert bp.caixa_total_liquidez_mi == 4535.04
+        # CP = 5996.663 + 6.447 + 55.452 - 0.414 = 6058.148 -> 6058.15
+        assert bp.divida_cp_ex_ifrs16_mi == 6058.15
+        # LP = 25470.090 + 6397.965 + 397.845 - 384.207 = 31881.693 -> 31881.69
+        assert bp.divida_lp_ex_ifrs16_mi == 31881.69
+        assert bp.divida_bruta_ex_ifrs16_mi == 37939.84
+        assert bp.divida_liquida_ex_ifrs16_mi == 33404.80
+        assert bp.divida_liquida_com_ifrs16_mi == 33404.80
+
+    def test_net_derivative_assets_reduce_net_debt_and_keep_hedge_trading(self):
+        bpa = [
+            _row("1.01.01", "Caixa e Equivalentes de Caixa", 50_000),
+            _row("1.02.01.10", "Derivativos de Hedge Trading", 80_000),  # incluído porque contém "hedge"
+        ]
+        bpp = [
+            _row("2.01.04", "Empréstimos e Financiamentos", 100_000),
+            _row("2.02.01", "Empréstimos e Financiamentos", 20_000),
+            _row("2.02.02.02", "Derivativos", 10_000),
+            _row("2.02.02.09", "Derivativos Trading", 99_000),  # excluído: trading sem hedge
+            _row("2.03", "Patrimônio Líquido", 500_000),
+        ]
+
+        bp = parse_balance_sheet(bpa, bpp, "con", num_acoes_ex_tes_mi=100.0)
+        assert bp is not None
+        assert bp.divida_cp_ex_ifrs16_mi == 100.0
+        # LP: 20.0 + (10.0 - 80.0) = -50.0 (não deve sofrer clamp em zero!)
+        assert bp.divida_lp_ex_ifrs16_mi == -50.0
+        assert bp.divida_bruta_ex_ifrs16_mi == 50.0
+        assert bp.divida_liquida_ex_ifrs16_mi == 0.0
+
+    def test_tims3_like_actuarial_inside_cpc25_not_double_counted(self):
+        bpa = [_row("1.01.01", "Caixa", 2_000_000)]
+        bpp = [
+            _row("2.02.04.01", "Provisões Fiscais Previdenciárias Trabalhistas e Cíveis", 1_487_682),
+            _row("2.02.04.01.01", "Provisões Fiscais", 879_760),
+            _row("2.02.04.01.02", "Provisões Previdenciárias e Trabalhistas", 180_810),
+            _row("2.02.04.01.03", "Provisões para Benefícios a Empregados", 4_485),
+            _row("2.02.04.01.04", "Provisões Cíveis", 422_627),
+            _row("2.03", "Patrimônio Líquido", 25_000_000),
+        ]
+
+        bp = parse_balance_sheet(bpa, bpp, "con", num_acoes_ex_tes_mi=2420.0)
+        assert bp is not None
+        assert bp.passivo_atuarial_previdencia_mi == 4.49
+        # 1487.682 - 4.485 = 1483.197 -> 1483.20 (sem dupla contagem)
+        assert bp.provisoes_contingencias_cpc25_mi == 1483.20
+        assert bp.provisoes_fiscais_mi == 879.76
+        assert bp.provisoes_trabalhistas_civeis_mi == 603.44
+        assert bp.pct_contingencia_dedutivel_cvm == 40.68
+
 
 class TestParseDreAndDfc:
     def test_empty_both_returns_none(self):
@@ -260,3 +338,40 @@ class TestParseDreAndDfc:
         assert parsed.fcff_contabil_com_ifrs16_mi == 1632.0
         # FCFF ex-IFRS 16 = 1632.0 - 200.0 = 1432.0
         assert parsed.fcff_contabil_ex_ifrs16_mi == 1432.0
+
+    def test_itub4_like_dfc_da_excludes_custo_amortizado_and_clamps_ebitda(self):
+        dre = [
+            _row("3.01", "Receita de Intermediação Financeira", 200_000_000),
+            _row("3.05", "Resultado Antes do Resultado Financeiro e dos Tributos", 50_250_000),
+            _row("3.11", "Lucro Líquido do Período", 40_000_000),
+        ]
+        dfc = [
+            _row("6.01", "Caixa Líquido Atividades Operacionais", 60_000_000),
+            _row("6.01.01.08", "Depreciações e Amortizações", 7_386_000),
+            _row(
+                "6.01.01.16",
+                "Resultado de Juros e Variação Cambial de Ativos Financeiros ao Custo Amortizado",
+                -39_094_000,
+            ),
+            _row("6.01.01.17", "Receitas Amortizadas Diferidas", -500_000),
+            _row("6.01.01.18", "Despesas a Amortizar", -200_000),
+        ]
+
+        parsed = parse_dre_and_dfc(dre, dfc, "con", "2025", pl_controlador_ref_mi=200_000.0)
+        assert parsed is not None
+        assert parsed.ebit_mi == 50250.0
+        assert parsed.depreciacao_amortizacao_mi == 7386.0
+        assert parsed.ebitda_contabil_aprox_mi == 57636.0
+
+        # Guarda max(0.0, d_and_a): mesmo que D&A venha negativo na DFC, EBITDA não fica abaixo do EBIT
+        dfc_neg = [
+            _row("6.01", "Caixa Líquido Atividades Operacionais", 1_200_000),
+            _row("6.01.01.08", "Depreciações e Amortizações", -100_000),
+        ]
+        dre_pos = [
+            _row("3.05", "Resultado Antes do Resultado Financeiro e dos Tributos", 1_000_000),
+        ]
+        parsed_guard = parse_dre_and_dfc(dre_pos, dfc_neg, "con", "2025")
+        assert parsed_guard is not None
+        assert parsed_guard.ebit_mi == 1000.0
+        assert parsed_guard.ebitda_contabil_aprox_mi == 1000.0

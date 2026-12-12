@@ -143,7 +143,7 @@ def build_parser() -> argparse.ArgumentParser:
     wacc_p.add_argument("--spread-estatal", type=float, default=0.0, help="Spread estatal (%% a.a.)")
     wacc_p.add_argument("--kd-bruto", type=float, default=None, help="Custo bruto da dívida (%% a.a.)")
     wacc_p.add_argument("--aliquota-ir", type=float, default=34.0, help="Alíquota IR/CSLL (%%)")
-    wacc_p.add_argument("--equity-ratio", type=float, default=1.0, help="Proporção E/(D+E) entre 0 e 1")
+    wacc_p.add_argument("--equity-ratio", type=float, default=100.0, help="Proporção E/(D+E) em %% (entre 0 e 100)")
 
     # 5. VALIDATE
     val_p = subparsers.add_parser(
@@ -250,6 +250,8 @@ def _cmd_schema(args: argparse.Namespace) -> int:
 
 
 def _cmd_wacc(args: argparse.Namespace) -> int:
+    if args.equity_ratio < 0.0 or args.equity_ratio > 100.0:
+        raise ValueError("equity_ratio deve estar entre 0 e 100 (%).")
     wacc_in = WACCInput(
         ntnb_real=args.ntnb,
         ipca=args.ipca,
@@ -258,7 +260,7 @@ def _cmd_wacc(args: argparse.Namespace) -> int:
         spread_estatal=args.spread_estatal,
         kd_bruto=args.kd_bruto,
         aliquota_ir=args.aliquota_ir,
-        equity_ratio=args.equity_ratio,
+        equity_ratio=args.equity_ratio / 100.0,
     )
     result = calculate_wacc(wacc_in)
     print(result.model_dump_json(indent=2))
